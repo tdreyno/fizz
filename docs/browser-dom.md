@@ -35,12 +35,18 @@ For advanced setup, build a driver that bakes the default query scope in:
 ```typescript
 import { createBrowserDriver } from "@tdreyno/fizz/browser"
 
-const browserDriver = createBrowserDriver({
-  defaultQueryScope: hostElement.shadowRoot ?? undefined,
-})
+const scope = hostElement.shadowRoot
+const browserDriver = createBrowserDriver(
+  scope ? { defaultQueryScope: scope } : undefined,
+)
 ```
 
 Both approaches are additive and opt-in. Existing runtime behavior remains unchanged when no default scope is provided.
+
+Document and shadow-root ID queries use native `getElementById`, including IDs
+that are not valid CSS selectors. Name queries use `Document.getElementsByName`
+for documents and scoped `querySelectorAll` for shadow roots and elements.
+Omit driver options when there is no default scope.
 
 `dom.outsidePointerDown(...)` and `dom.outsideFocusIn(...)` use `event.composedPath()` when available, calling it with the original event as context to ensure correct behavior across all browsers and runtimes. This makes outside detection work correctly across shadow boundaries and retargeted events.
 
