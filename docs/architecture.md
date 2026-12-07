@@ -355,30 +355,117 @@ See [React Integration](./react-integration.md) for the hook parameters, return 
 
 ## Dispatch semantics
 
-When you call `runtime.run(action)`, the runtime processes the resulting work as a single drain. Any actions triggered _during_ that drain, including triggers from nested or parallel machines and actions chained from resolved async results, are processed in the same drain before `run()` resolves.
+Native event handlers sometimes need to decide `preventDefault()` before returning.
+Use `runtime.dispatch(action)` for an immediate `{ status, state }` result.
+`runtime.run(action)` still returns `Promise<void>` and rejects on queue failure;
+use it when the caller needs to await completion rather than make a native-event decision.
 
-```text
-await runtime.run(action)
-  |
-  +-- handler returns transitions / effects
-  |
-  +-- triggered child actions enqueue into the same drain
-  |
-  +-- resolved async/timer work enqueues into the same drain
-  |
-  v
-[drain finishes -- await resolves with the settled state]
+```typescript
+import { action, createMachine, createRuntime, state } from "@tdreyno/fizz"
+
+const increment = action("Increment")
+const Counting = state<ReturnType<typeof increment>, number>(
+  { Increment: (count, _, { update }) => update(count + 1) },
+  { name: "Counting" },
+)
+const runtime = createRuntime(
+  createMachine({ actions: { increment }, states: { Counting } }),
+  Counting(0),
+  {
+    monitor: event => {
+      if (event.type === "runtime-error") console.error(event.error)
+    },
+  },
+)
+
+window.addEventListener("keydown", event => {
+  if (event.key !== "ArrowUp") return
+  const result = runtime.dispatch(increment())
+  if (result.status === "handled") event.preventDefault()
+  // result.state.data is already the incremented count.
+})
 ```
 
-Two practical consequences:
+| Status      | Meaning at return                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `handled`   | The action matched the active handler/executor and its generated command tree completed synchronously. `state` is the post-dispatch state.                          |
+| `unhandled` | The action had no matching handler and completed without failure (`ignore` or `warn` policy).                                                                       |
+| `failed`    | Dispatch failed synchronously, including validation, a thrown handler/effect, generated lifecycle work, or a processing limit. Applied changes are not rolled back. |
+| `pending`   | The action is queued behind a running drain or its command tree suspended on a promise/thenable. `state` is only the state reached so far.                          |
 
-- `await runtime.run(...)` resolves only after all transitively triggered work in the same drain has settled. If you need to assert an intermediate state, such as `Loading` before an async request completes, use a controlled driver such as `createControlledAsyncDriver()` so you can pause in-flight work.
-- `runtime.onContextChange(...)` subscribers are coalesced per drain. They fire once with the final state at the end of the drain, not once per intermediate `update(...)` inside the drain. Monitors (`runtime.addMonitor`) still receive per-command events when you need finer granularity for debugging.
-- `runtime.onPathTransition(...)` and `runtime.subscribeSelector(...)` are derived from the same end-of-drain context change. `onPathTransition(...)` fires when the composed `currentStatePath(...)` changes (including nested child paths, where the top-level name is unchanged and `onTransition(...)` would not fire), and `subscribeSelector(...)` fires only when its selected value changes by the equality function.
+These are execution results, not predictions from `canHandle` or declaration
+membership. No-op handlers and guards that decline a transition still match.
+Custom executors without inspectable handler maps count as handled. Built-in
+initial-entry setup counts as work even if no user entry handler exists.
+Failure takes precedence over matching; `unhandledAction: "throw"` produces
+`failed`, not `unhandled`.
+
+The result is a snapshot of the outcome at return, not a completion handle; a
+`pending` result never changes its status later. Its state is the actual state
+object, not a deep copy (nested runtimes remain live). For this host, pending
+work deliberately leaves native behavior alone: calling `preventDefault()`
+after an `await` is too late. Choose the host's pending policy explicitly.
+
+### Immediate state progression and completion
+
+When the queue is idle, both `dispatch(action)` and `run(action)` execute
+synchronous commands before returning. Returned actions, transitions, effects,
+and generated `Exit` / `BeforeEnter` / `Enter` commands execute in order,
+depth-first. A transition is not complete just because its state has been
+installed: an asynchronous entry handler can leave the result `pending` in
+that new state. Even an already-resolved promise or an `async` handler without
+an explicit `await` introduces a suspension.
+
+```text
+dispatch / run, idle queue
+  -> handler -> generated commands -> generated lifecycle
+       |                                  |
+       +----------- synchronous ----------+ -> state visible before return
+       |
+       +-> promise -> pending at return -> resume command tree later
+```
+
+`await run(action)` waits for that action's generated command tree, including
+awaited handlers and forwarders. It does **not** wait for every independent
+action in a shared drain, or for background jobs to finish. Separate calls to
+`run`/`dispatch` and later scheduler callbacks are separate branches. Synchronous
+independent work may also have advanced the current state before the initiating
+call returns; the returned state is the runtime's actual current state.
+
+Scheduling `startAsync`, a timer, an interval, or a frame can itself finish
+synchronously and yield `handled`. Their later callbacks and chained result
+actions are not part of that dispatch's completion. Use `flushAsync(id)`,
+controlled drivers, or `waitUntil...` to observe those outcomes. An awaited
+handler promise is different: its continuation remains part of the command tree.
+
+`stateWithNested` initialization and forwarding currently use async wrappers.
+They run a synchronous child's transitions and entry effects immediately, but
+publishing the child runtime in parent data, parent updates, and `afterForward`
+occur after suspension. Similarly, parallel entry starts child runtimes
+immediately but publishes the branch map later; parallel forwarding advances
+synchronous children before return but awaits them before updating the parent.
+Those parent dispatches are `pending` even when every child handler is
+synchronous. If a child itself suspends, only its synchronous prefix is visible.
+Do not assume an entire nested/parallel chain completes before return.
+
+Keyed compositions use the same command-tree accounting across connected
+children: synchronous output routes are included, and an asynchronous routed
+handler keeps the originating dispatch pending. Dispatching while the shared
+queue is already draining is pending until that queued action executes.
+
+State inspection is immediate, but context/selector/path subscriptions retain
+their promise-completion notification timing, not one notification per
+intermediate update. `dispatch` does not synchronously flush those subscriptions.
+Monitors still receive per-command events. Queue failures from `dispatch` are
+observed internally to avoid unhandled rejected promises and reported through
+`runtime-error` / `queue-failure` monitors, including failures after a `pending`
+return. Install a monitor for diagnostics; use `run` instead when the calling
+code needs the original rejection. Do not send the same action again through
+`run` merely to await a pending dispatch.
 
 ### Queue failures
 
-Each `run()` starts a queue branch. Commands produced by that action belong to
+Each `run()` or `dispatch()` starts a queue branch. Commands produced by that action belong to
 the same branch, including commands produced by other commands. If one fails,
 the default `"isolate-branch"` policy rejects that dispatch with the original
 error, drops and rejects its remaining queued commands, and continues other

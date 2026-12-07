@@ -12,6 +12,11 @@ export type RuntimeState = StateTransition<
   unknown
 >
 
+export type RuntimeDispatchResult = {
+  status: "handled" | "unhandled" | "failed" | "pending"
+  state: RuntimeState
+}
+
 /**
  * Information about a state transition delivered to {@link RuntimeTransitionInfo}
  * subscribers registered through `Runtime#onTransition(...)`.
