@@ -90,3 +90,6 @@ Machines can also declare [host capabilities](./host-capabilities.md) with paylo
 schemas. `describeMachine(machine).capabilities` maps required names to their
 schemas. Runtime creation checks availability independently of the contract
 policy; capability payloads use the same schema adapter and violation policy.
+
+For a single state's schema, data, and selector results without runtime work,
+see [inert state previews](./persistence.md#preview-a-state-without-starting-it).

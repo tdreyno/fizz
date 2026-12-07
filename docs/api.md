@@ -30,6 +30,10 @@ Optional browser, debugging, and utility subpaths:
 
 The root `@tdreyno/fizz` object-style APIs remain fully supported.
 
+For inert state descriptions and selector results, use
+[`previewState(machine, State, data, options?)`](./persistence.md#preview-a-state-without-starting-it).
+It does not start a runtime or invoke lifecycle/effect handlers.
+
 ## Machines
 
 ### `createMachine`

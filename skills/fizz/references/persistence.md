@@ -8,15 +8,18 @@ Use this reference when the task involves saving a runtime's state and restoring
 import {
   getSnapshot,
   parseSnapshot,
+  previewState,
   restoreRuntime,
   serializeSnapshot,
   SnapshotRestoreError,
   type GetSnapshotOptions,
   type ParseSnapshotOptions,
+  type PreviewStateOptions,
   type RestoreRuntimeOptions,
   type RuntimeSnapshot,
   type SerializeSnapshotOptions,
   type StateSnapshot,
+  type StatePreview,
 } from "@tdreyno/fizz"
 ```
 
@@ -43,6 +46,36 @@ interface StateSnapshot {
 ```
 
 ## API
+
+### `previewState(machine, State, data, options?): StatePreview`
+
+Synchronous, typed parent-state preview for fixtures, SSR views, and inspectors.
+Pass a bound factory from `machine.states`, not a transition or name. Data is
+required when the state requires it. For data-less states, use
+`previewState(machine, Idle)` or `previewState(machine, Idle, undefined, options)`.
+
+Returns `{ state: { name, data, schema }, selectors: { ...results } }`.
+`StatePreview<State, Selectors>` preserves the factory's name/data types and
+each selector's return type (including `undefined` for nonmatches). `schema`
+is contract state metadata, looked up by state name then machine map key, as
+in `describeMachine`; validators never run.
+
+`PreviewStateOptions` contains only `inputs?: InputValues`. Overrides are
+merged over declared defaults, including explicit `undefined`. Undeclared
+input names, duplicate declarations, foreign state factories, and selector
+errors throw. Selectors receive a one-entry `Context` with effective inputs
+and use normal `runStateSelector` matching/default rules.
+
+No runtime, host capability registration, driver, child runtime, resource,
+timer, output, or lifecycle/transition/effect handler runs. Nested/parallel
+previews describe only the parent; selectors requiring live children are not
+supported. Data and input values are shared, not deep-cloned; preview itself
+does not mutate them or plant restore symbols. Require pure selectors:
+arbitrary user-authored selector code can still side-effect or mutate data.
+This API neither accepts `RuntimeSnapshot` nor interprets serialized code.
+Live restore remains separate and unchanged.
+
+See the worked [inert preview example](../../../docs/persistence.md#preview-a-state-without-starting-it).
 
 ### `getSnapshot(runtime, options?): RuntimeSnapshot`
 
