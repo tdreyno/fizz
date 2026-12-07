@@ -859,6 +859,8 @@ const runHandlerValue = <T extends LooseHandler>(
  * args locked in. The executor can return 1 or more value StateReturn
  * value and can do so synchronously or async.
  */
+export const STATE_ACTION_MATCHER = Symbol("state action matcher")
+
 export interface StateTransition<
   Name extends string,
   A extends Action<string, unknown>,
@@ -869,6 +871,7 @@ export interface StateTransition<
   isStateTransition: true
   mode: "append" | "update"
   executor: (action: A, runtime?: InternalRuntime) => HandlerReturn
+  [STATE_ACTION_MATCHER]?: (action: A) => boolean
   is<T extends BoundStateFn<any, A, any>>(state: T): this is ReturnType<T>
   isNamed(name: string): boolean
 }
@@ -1003,6 +1006,7 @@ export const stateWrapper = <
     runtime?: InternalRuntime,
   ) => HandlerReturn<Data>,
   generated = false,
+  matchesAction?: (action: A) => boolean,
 ): BoundStateFn<Name, A, Data> => {
   const fn = (data: Data) => {
     const transition: StateTransition<Name, A, Data> = {
@@ -1010,6 +1014,7 @@ export const stateWrapper = <
       data,
       isStateTransition: true,
       mode: "append",
+      ...(matchesAction ? { [STATE_ACTION_MATCHER]: matchesAction } : {}),
 
       is<T extends BoundStateFn<any, A, any>>(
         testState: T,
@@ -1083,6 +1088,24 @@ export const stateWrapper = <
   return fn as unknown as BoundStateFn<Name, A, Data>
 }
 
+const findWrappedTimerHandler = (
+  handlers: Record<string, AnyHandlerValue>,
+  action: Action<string, unknown>,
+) => {
+  if (
+    (action.type !== "TimerStarted" &&
+      action.type !== "TimerCancelled" &&
+      action.type !== "TimerCompleted") ||
+    !hasWrappedTimerPayload(action.payload)
+  ) {
+    return undefined
+  }
+  const { timeoutId } = action.payload
+  return collectWrappedHandlers(handlers).find(
+    handler => getWrappedHandlerTimeoutId(handler) === timeoutId,
+  )
+}
+
 const matchAction =
   <
     Actions extends Action<string, unknown>,
@@ -1121,9 +1144,6 @@ const matchAction =
     const wrappedHandlers = collectWrappedHandlers(
       handlers as Record<string, AnyHandlerValue>,
     )
-    const wrappedTimerPayload = hasWrappedTimerPayload(action.payload)
-      ? action.payload
-      : undefined
 
     if (runtime && (action.type === "Enter" || action.type === "BeforeEnter")) {
       wrappedHandlers.forEach(handler => {
@@ -1132,14 +1152,13 @@ const matchAction =
     }
 
     if (
-      (action.type === "TimerStarted" ||
-        action.type === "TimerCancelled" ||
-        action.type === "TimerCompleted") &&
-      wrappedTimerPayload
+      action.type === "TimerStarted" ||
+      action.type === "TimerCancelled" ||
+      action.type === "TimerCompleted"
     ) {
-      const wrappedHandler = wrappedHandlers.find(
-        handler =>
-          getWrappedHandlerTimeoutId(handler) === wrappedTimerPayload.timeoutId,
+      const wrappedHandler = findWrappedTimerHandler(
+        handlers as Record<string, AnyHandlerValue>,
+        action,
       )
 
       if (wrappedHandler) {
@@ -1209,6 +1228,14 @@ export const state = <
     options?.name ?? `AnonymousState${counter++}`,
     matchAction(handlers),
     !options?.name,
+    action =>
+      Boolean(
+        (handlers as Record<string, AnyHandlerValue>)[action.type] ??
+        findWrappedTimerHandler(
+          handlers as Record<string, AnyHandlerValue>,
+          action,
+        ),
+      ),
   )
   if (!options?.name) {
     markGeneratedIdentity(result)

@@ -107,6 +107,11 @@ export type RuntimeDebugEvent =
       type: "action-enqueued"
     }
   | {
+      action: RuntimeAction
+      state: RuntimeState
+      type: "action-unhandled"
+    }
+  | {
       command: RuntimeDebugCommand
       queueSize: number
       type: "command-started"

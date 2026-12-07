@@ -31,6 +31,7 @@ import type { RuntimeCommandHandlers } from "./runtime/runtimeCommandModule.js"
 import type { SelectorWhen, StateSelector } from "./selectors.js"
 import { runStateSelector } from "./selectors.js"
 import type { BoundStateFn, StateReturn } from "./state.js"
+import { STATE_ACTION_MATCHER } from "./state.js"
 import type { StatePathOptions } from "./statePath.js"
 import { getStatePath } from "./statePath.js"
 export type {
@@ -142,6 +143,7 @@ export type RuntimeOptions = {
   outputDelivery?: "inline" | "after-drain"
   queueFailurePolicy?: RuntimeQueueFailurePolicy
   timerDriver?: RuntimeTimerDriver
+  unhandledAction?: "ignore" | "warn" | "throw"
   strict?: boolean
   machineId?: string
   machineVersion?: number
@@ -283,6 +285,7 @@ export class Runtime<
   readonly #contract: MachineContract | undefined
   readonly #contractSchemaValidator: ContractSchemaValidator | undefined
   readonly #contractViolation: ContractViolationPolicy
+  readonly #unhandledAction: "ignore" | "warn" | "throw"
   readonly #timerDriver: RuntimeTimerDriver
   #queueMachine = createQueueMachine()
   readonly #queue: RuntimeQueueItem<RuntimeDebugCommand>[] = []
@@ -318,6 +321,7 @@ export class Runtime<
       }
     }
     this.#contract = options.contract
+    this.#unhandledAction = options.unhandledAction ?? "ignore"
     this.#contractSchemaValidator = options.contractSchemaValidator
     this.#contractViolation =
       options.contractViolation ??
@@ -1099,10 +1103,24 @@ export class Runtime<
       return [actionCommand(beforeEnter(this)), actionCommand(action)]
     }
 
-    const targetState = this.context.currentState
+    const targetState = this.context.currentState as RuntimeState | undefined
 
     if (!targetState) {
       throw new MissingCurrentState("Must provide a current state")
+    }
+
+    if (
+      !LIFECYCLE_ACTION_TYPES.has(action.type) &&
+      targetState[STATE_ACTION_MATCHER]?.(action) === false
+    ) {
+      this.#emitMonitor({
+        type: "action-unhandled",
+        action,
+        state: targetState,
+      })
+      const message = `Unhandled action "${action.type}" in state "${targetState.name}"`
+      if (this.#unhandledAction === "throw") throw new Error(message)
+      if (this.#unhandledAction === "warn") console.warn(message)
     }
 
     const result = targetState.executor(action, this)
@@ -1223,6 +1241,10 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
 
   if (options.timerDriver) {
     runtime.timerDriver = options.timerDriver
+  }
+
+  if (options.unhandledAction) {
+    runtime.unhandledAction = options.unhandledAction
   }
 
   return {
