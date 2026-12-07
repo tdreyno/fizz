@@ -8,6 +8,11 @@ import { createInitialContext } from "./context.js"
 import type { MachineDefinition } from "./createMachine.js"
 import type { Effect } from "./effect.js"
 import { MissingCurrentState, UnknownStateReturnType } from "./errors.js"
+import {
+  hasGeneratedIdentity,
+  isStrictMode,
+  validateIdentities,
+} from "./identity.js"
 import type {
   ContractSchemaValidator,
   ContractViolationPolicy,
@@ -122,6 +127,9 @@ export type RuntimeOptions = {
   debugLabel?: string
   monitor?: RuntimeMonitor
   timerDriver?: RuntimeTimerDriver
+  strict?: boolean
+  machineId?: string
+  machineVersion?: number
 }
 
 export type RuntimeContextOptions = {
@@ -234,6 +242,9 @@ export class Runtime<
   AM extends RuntimeActionMap,
   OAM extends RuntimeActionMap,
 > {
+  readonly strict: boolean
+  readonly machineId: string | undefined
+  readonly machineVersion: number | undefined
   readonly #asyncDriver: RuntimeAsyncDriver
   readonly clients: Record<string, unknown>
   readonly #contextChangeSubscribers = new Set<ContextChangeSubscriber>()
@@ -265,6 +276,19 @@ export class Runtime<
     public outputActions: OAM = {} as OAM,
     options: RuntimeOptions = {},
   ) {
+    this.strict = options.strict === true || isStrictMode()
+    this.machineId = options.machineId
+    this.machineVersion = options.machineVersion
+    if (this.strict) {
+      validateIdentities(internalActions, "action")
+      validateIdentities(outputActions, "output")
+      if (
+        hasGeneratedIdentity(context.currentState) ||
+        !context.currentState.name
+      ) {
+        throw new Error("Strict mode requires an explicit ID for state.")
+      }
+    }
     this.#contract = options.contract
     this.#contractSchemaValidator = options.contractSchemaValidator
     this.#contractViolation =
@@ -759,6 +783,46 @@ export class Runtime<
   }
 
   #handleEffectItem(item: Effect<unknown>): RuntimeDebugCommand[] {
+    if (this.strict) {
+      const data = item.data
+      if (
+        item.label === "output" &&
+        (typeof data !== "object" ||
+          data === null ||
+          hasGeneratedIdentity(data) ||
+          !("type" in data) ||
+          !data.type)
+      ) {
+        throw new Error("Strict mode requires an explicit ID for output.")
+      }
+      if (
+        (item.label === "startAsync" || item.label === "debounceAsync") &&
+        (typeof data !== "object" ||
+          data === null ||
+          !("asyncId" in data) ||
+          !data.asyncId)
+      ) {
+        throw new Error("Strict mode requires an explicit ID for async job.")
+      }
+      if (
+        (item.label === "startTimer" || item.label === "restartTimer") &&
+        (typeof data !== "object" ||
+          data === null ||
+          !("timeoutId" in data) ||
+          !data.timeoutId)
+      ) {
+        throw new Error("Strict mode requires an explicit ID for timer.")
+      }
+      if (
+        (item.label === "startInterval" || item.label === "restartInterval") &&
+        (typeof data !== "object" ||
+          data === null ||
+          !("intervalId" in data) ||
+          !data.intervalId)
+      ) {
+        throw new Error("Strict mode requires an explicit ID for interval.")
+      }
+    }
     return dispatchEffect(item, {
       registry: this.#effectHandlers,
       runEffect: effectItem => this.#runEffect(effectItem),
@@ -885,6 +949,9 @@ export class Runtime<
   #executeAction<A extends RuntimeAction>(
     action: A,
   ): RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]> {
+    if (this.strict && (hasGeneratedIdentity(action) || !action.type)) {
+      throw new Error("Strict mode requires an explicit ID for action.")
+    }
     validateContractPayload(
       this.#contract?.actions?.[action.type],
       action.payload,
@@ -923,6 +990,12 @@ export class Runtime<
   }
 
   #handleState(targetState: RuntimeState): RuntimeDebugCommand[] {
+    if (
+      this.strict &&
+      (hasGeneratedIdentity(targetState) || !targetState.name)
+    ) {
+      throw new Error("Strict mode requires an explicit ID for state.")
+    }
     return buildStateTransitionCommands({
       actionCommand,
       context: this.context,
@@ -1065,6 +1138,13 @@ export function createRuntimeFromHistory<
   }
 
   const { context, runtime } = splitCreateRuntimeOptions(options)
+  runtime.strict =
+    machine.strict === true || options?.strict === true || isStrictMode()
+  if (runtime.strict) {
+    validateIdentities(machine.states, "state")
+  }
+  if (machine.id !== undefined) runtime.machineId = machine.id
+  if (machine.version !== undefined) runtime.machineVersion = machine.version
   if (machine.contract) {
     runtime.contract = machine.contract
   }

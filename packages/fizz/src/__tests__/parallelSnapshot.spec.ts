@@ -21,8 +21,10 @@ const Counting: BoundStateFn<"Counting", Enter | Step, { total: number }> =
 
 const childMachine = createMachine({
   actions: { step },
+  id: "counter",
   initialState: Counting({ total: 0 }),
   states: { Counting },
+  version: 1,
 })
 
 const buildParallel = () =>
@@ -47,6 +49,10 @@ describe("parallel machine snapshots", () => {
     const entry = snapshot.history[0]!
 
     expect(entry.name).toBe("ParallelRunning")
+    expect(entry.parallel?.left).toMatchObject({
+      machineId: "counter",
+      machineVersion: 1,
+    })
     expect(entry.parallel?.left?.history[0]).toEqual({
       data: { total: 5 },
       mode: "append",
@@ -68,6 +74,16 @@ describe("parallel machine snapshots", () => {
 
     expect(runtimes.left?.currentState().data).toEqual({ total: 5 })
     expect(runtimes.right?.currentState().data).toEqual({ total: 5 })
+  })
+
+  test("rejects a snapshot from a different branch machine version", async () => {
+    const parallel = buildParallel()
+    const snapshot = await buildSnapshot(parallel)
+    snapshot.history[0]!.parallel!.left!.machineVersion = 2
+
+    await expect(restoreRuntime(parallel.machine, snapshot)).rejects.toThrow(
+      /machine version/i,
+    )
   })
 
   test("should keep broadcasting actions after restore", async () => {

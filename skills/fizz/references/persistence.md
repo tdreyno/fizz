@@ -27,6 +27,8 @@ A snapshot is a plain JSON-safe capture of the runtime's history, newest-first (
 ```typescript
 interface RuntimeSnapshot {
   version: 1
+  machineId?: string
+  machineVersion?: number
   machineName?: string
   history: StateSnapshot[] // newest first
 }
@@ -59,7 +61,11 @@ Rebuilds each history entry via the machine's `states` map (lookup by state name
 | `maxHistory`   | `number`  | none    | Bound the restored runtime's history  |
 | ...            |           |         | Any other `createRuntime` option      |
 
-Throws `SnapshotRestoreError` on unknown state name, bad version, or shape problems.
+Throws `SnapshotRestoreError` on unknown state name, snapshot format version,
+machine ID/version mismatch, or shape problems. Set `id` and `version` on
+`createMachine` to record durable metadata. A value present on only one side
+is a mismatch; snapshots and machines without these fields retain legacy behavior.
+Parallel branches record and check their own machine metadata.
 
 ### `serializeSnapshot(snapshot, options?): string` / `parseSnapshot(json, options?): RuntimeSnapshot`
 

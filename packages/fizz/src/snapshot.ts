@@ -21,6 +21,8 @@ export interface StateSnapshot {
 /** Serializable capture of a runtime's state history. */
 export interface RuntimeSnapshot {
   version: 1
+  machineId?: string
+  machineVersion?: number
   machineName?: string
   history: StateSnapshot[]
 }
@@ -48,7 +50,11 @@ type RestoreCarrier = {
   [RESTORE_PARALLEL_SNAPSHOTS]?: Record<string, RuntimeSnapshot>
 }
 
-type RuntimeLike = { context: Context }
+type RuntimeLike = {
+  context: Context
+  machineId?: string | undefined
+  machineVersion?: number | undefined
+}
 
 const isRuntimeLike = (value: unknown): value is RuntimeLike =>
   typeof value === "object" &&
@@ -111,33 +117,37 @@ const toStateSnapshot = (
     data: stripSymbolKeys(transition.data),
     mode: transition.mode,
     name: transition.name,
-    ...(nested === undefined
-      ? {}
-      : { nested: snapshotFromContext(nested.context) }),
+    ...(nested === undefined ? {} : { nested: snapshotFromRuntime(nested) }),
     ...(parallel === undefined
       ? {}
       : {
           parallel: Object.fromEntries(
             Object.entries(parallel).map(([key, branch]) => [
               key,
-              snapshotFromContext(branch.context),
+              snapshotFromRuntime(branch),
             ]),
           ),
         }),
   }
 }
 
-const snapshotFromContext = (
-  context: Context,
+const snapshotFromRuntime = (
+  runtime: RuntimeLike,
   options?: GetSnapshotOptions,
 ): RuntimeSnapshot => {
-  const entries = context.history.toArray()
+  const entries = runtime.context.history.toArray()
   const capped =
     options?.maxHistory === undefined
       ? entries
       : entries.slice(0, options.maxHistory)
 
   return {
+    ...(runtime.machineId === undefined
+      ? {}
+      : { machineId: runtime.machineId }),
+    ...(runtime.machineVersion === undefined
+      ? {}
+      : { machineVersion: runtime.machineVersion }),
     ...(options?.machineName === undefined
       ? {}
       : { machineName: options.machineName }),
@@ -155,7 +165,7 @@ const snapshotFromContext = (
 export const getSnapshot = (
   runtime: Runtime<any, any>,
   options?: GetSnapshotOptions,
-): RuntimeSnapshot => snapshotFromContext(runtime.context, options)
+): RuntimeSnapshot => snapshotFromRuntime(runtime, options)
 
 export interface RestoreRuntimeOptions extends CreateRuntimeOptions {
   /** Re-run the restored state's enter lifecycle. Defaults to true. */
@@ -172,6 +182,22 @@ type AnyMachine = MachineDefinition<
   any,
   Record<string, unknown>
 >
+
+export const assertSnapshotMachine = (
+  machine: AnyMachine,
+  snapshot: RuntimeSnapshot,
+): void => {
+  if (snapshot.machineId !== machine.id) {
+    throw new SnapshotRestoreError(
+      `Snapshot machine ID ${String(snapshot.machineId)} does not match machine ID ${String(machine.id)}.`,
+    )
+  }
+  if (snapshot.machineVersion !== machine.version) {
+    throw new SnapshotRestoreError(
+      `Snapshot machine version ${String(snapshot.machineVersion)} does not match machine version ${String(machine.version)}.`,
+    )
+  }
+}
 
 const findStateFn = (
   states: StatesRecord,
@@ -312,6 +338,7 @@ export const restoreRuntime = async (
   options?: RestoreRuntimeOptions,
 ): Promise<Runtime<any, any>> => {
   assertRestorableSnapshot(snapshot)
+  assertSnapshotMachine(machine, snapshot)
 
   const { runLifecycle = true, ...runtimeOptions } = options ?? {}
 

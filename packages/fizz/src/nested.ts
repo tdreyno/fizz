@@ -154,6 +154,8 @@ export const stateWithNested = <
     const runtime = new Runtime(
       createInitialContext(initialHistory),
       nestedActions,
+      {},
+      { strict: parentRuntime.strict },
     )
 
     ;(runtime as { [PARENT_RUNTIME]?: ActionPayload<BeforeEnter> })[

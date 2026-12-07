@@ -53,6 +53,7 @@ export type {
 export { createMachine } from "./createMachine.js"
 export * from "./effect.js"
 export * from "./errors.js"
+export { setStrictMode } from "./identity.js"
 export type {
   ContractSchema,
   ContractSchemaValidator,

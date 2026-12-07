@@ -50,6 +50,10 @@ const EditorMachine = createMachine(
 
 Use `createMachine(...)` when you want one stable root for integrations, examples, or CLI discovery. Set `initialState` when the machine should carry a default starting state for helpers like `createParallelMachine(...)`. The CLI only discovers default-exported machine roots created this way.
 
+For persistent identities, set `id: "editor"` and a numeric `version` on the machine. Snapshots record both; restoration rejects a different ID or version. These fields are separate from the snapshot format's own `version`.
+
+Set `strict: true` on a machine to require explicit action and output types, state names, timer and interval IDs, and async job IDs. Strict mode checks declared machine identities when created and checks actions, transitions, outputs and scheduling effects as they execute. Nested runtimes inherit strict mode; parallel branches use their own machine settings. For process-wide defaults, call `setStrictMode(true)` before creating machines or runtimes, and `setStrictMode(false)` to disable the default for subsequent creations. Existing unnamed behavior remains available by default.
+
 Output map aliases and command-channel output ergonomics are documented in [Output Actions](./output-actions.md).
 
 Each created machine also exposes `.withInitialState(...)` to produce a copy with a different runtime starting state.
@@ -255,13 +259,13 @@ Each branch carries a `label` (resolved from an explicit `{ label }`, else the t
 
 Create a typed action creator, or create an action value directly.
 
-Action creators can have an optional debug label (useful for logging and debugging), or be unnamed with a generated stable ID. Both support `withPayload<T>()` for type-safe payload definition.
+Action creators can have an explicit type, or be unnamed with a process-local generated ID. Both support `withPayload<T>()` for type-safe payload definition.
 
 ```ts
 // Named action with optional debug label
 const save = action("Save").withPayload<{ id: string }>()
 
-// Unnamed action with generated stable ID
+// Unnamed action with a process-local generated ID
 const rename = action().withPayload<{ newName: string }>()
 
 // Create action values directly

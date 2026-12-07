@@ -1,3 +1,4 @@
+import { isStrictMode, validateIdentities } from "./identity.js"
 import type { MachineContract } from "./machineContract.js"
 import type { StateSelector } from "./selectors.js"
 
@@ -29,11 +30,14 @@ export type MachineDefinition<
   clients?: Clients
   contract?: MachineContract
   initialState?: InitialState
+  id?: string
   name?: string
   outputActions?: OutputActions
   outputs?: OutputActions
   selectors?: Selectors
   states: States
+  strict?: boolean
+  version?: number
 }
 
 export const createdMachineSymbol = Symbol("CREATED_MACHINE")
@@ -92,6 +96,11 @@ const createMachineWithMethods = <
   Selectors,
   Clients
 > => {
+  if (machine.strict || isStrictMode()) {
+    validateIdentities(machine.actions, "action")
+    validateIdentities(machine.outputs ?? machine.outputActions, "output")
+    validateIdentities(machine.states, "state")
+  }
   const withInitialState = <NextInitialState>(initialState: NextInitialState) =>
     createMachine({
       ...machine,

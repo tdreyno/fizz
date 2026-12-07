@@ -82,11 +82,11 @@ Actions are explicit events. They are values, not method names hidden inside cal
 const save = action("Save").withPayload<{ content: string }>()
 const cancel = action("Cancel")
 
-// Unnamed action (generated stable ID, still fully typed with withPayload)
+// Unnamed action (process-local generated ID, still fully typed with withPayload)
 const rename = action().withPayload<{ newName: string }>()
 ```
 
-Naming is optional and primarily useful for readability and debugging. Whether named or unnamed, action creators can be used directly as handler keys in state definitions:
+Naming is optional by default and primarily useful for readability and debugging. Generated IDs are process-local, not durable identifiers. Strict machines require explicit names; see [API Documentation](./api.md#createMachine). Whether named or unnamed, action creators can be used directly as handler keys in state definitions:
 
 ```typescript
 state({
