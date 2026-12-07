@@ -5,6 +5,7 @@ import { createRuntime, createRuntimeFromHistory } from "./runtime.js"
 import type {
   CompositionBridge,
   CompositionRuntime,
+  RuntimeDispatchObservation,
 } from "./runtime/compositionBridge.js"
 import { COMPOSITION_BRIDGE } from "./runtime/compositionBridge.js"
 import { actionCommand } from "./runtime/runtimeCommandFactory.js"
@@ -203,10 +204,22 @@ export const createComposition = <
     )
   }
 
-  const enqueue = (command: Command): Promise<void> => {
+  const observations = new WeakMap<
+    RuntimeQueueItem<Command>,
+    RuntimeDispatchObservation
+  >()
+  const enqueue = (
+    command: Command,
+    observation?: RuntimeDispatchObservation,
+  ): Promise<void> => {
     if (closed) return Promise.reject(new Error("Composition is disconnected"))
     const promise = new Promise<void>((resolve, reject) => {
-      queue.push(createQueueItem(command, resolve, reject))
+      const item = createQueueItem(command, resolve, reject)
+      if (observation) {
+        observation.branch = item.branch
+        observations.set(item, observation)
+      }
+      queue.push(item)
     })
     if (!processing) {
       processing = true
@@ -233,7 +246,10 @@ export const createComposition = <
           generated = outputs
           let result: RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]>
           try {
-            result = runtime[COMPOSITION_BRIDGE].execute(command)
+            result = runtime[COMPOSITION_BRIDGE].execute(
+              command,
+              observations.get(item),
+            )
           } finally {
             generated = undefined
           }
@@ -293,12 +309,15 @@ export const createComposition = <
 
   const bridge: CompositionBridge = {
     report: options.onError ?? (error => console.error(error)),
-    dispatch: (runtime, action) =>
-      enqueue({
-        kind: "runtime",
-        runtime: runtime as ChildRuntime,
-        command: actionCommand(action),
-      }),
+    dispatch: (runtime, action, observation) =>
+      enqueue(
+        {
+          kind: "runtime",
+          runtime: runtime as ChildRuntime,
+          command: actionCommand(action),
+        },
+        observation,
+      ),
     output: (runtime, value) => {
       const source = keys.get(runtime)
       const matching = connections.filter(

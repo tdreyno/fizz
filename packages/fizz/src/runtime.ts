@@ -30,7 +30,10 @@ import type {
 import { validateContractPayload } from "./machineContract.js"
 import type { RuntimeAsyncDriver } from "./runtime/asyncDriver.js"
 import { createDefaultAsyncDriver } from "./runtime/asyncDriver.js"
-import type { CompositionBridge } from "./runtime/compositionBridge.js"
+import type {
+  CompositionBridge,
+  RuntimeDispatchObservation,
+} from "./runtime/compositionBridge.js"
 import { COMPOSITION_BRIDGE } from "./runtime/compositionBridge.js"
 import type { RuntimeEffectHandlerRegistry } from "./runtime/effectDispatcher.js"
 import { dispatchEffect } from "./runtime/effectDispatcher.js"
@@ -73,6 +76,7 @@ import type {
   RuntimeDebugCommand,
   RuntimeDebugEvent,
   RuntimeDiagnosticsSnapshot,
+  RuntimeDispatchResult,
   RuntimeMonitor,
   RuntimePathTransitionInfo,
   RuntimeQueueFailurePolicy,
@@ -119,6 +123,7 @@ export type {
   RuntimeDebugEvent,
   RuntimeDebugResourceReleaseReason,
   RuntimeDiagnosticsSnapshot,
+  RuntimeDispatchResult,
   RuntimeMissingCommandHandlerPolicy,
   RuntimeMonitor,
   RuntimePathTransitionInfo,
@@ -287,6 +292,11 @@ export class Runtime<
     root: RuntimeQueueItem<RuntimeDebugCommand> | undefined
   }> = []
   #executingItem: RuntimeQueueItem<RuntimeDebugCommand> | undefined
+  readonly #dispatches = new WeakMap<
+    RuntimeQueueItem<RuntimeDebugCommand>,
+    RuntimeDispatchObservation
+  >()
+  #compositionDispatch: RuntimeDispatchObservation | undefined
   #compositionBridge: CompositionBridge | undefined
   readonly #validActions: Set<string>
   readonly #contract: MachineContract | undefined
@@ -976,10 +986,66 @@ export class Runtime<
       return
     }
 
+    await this.#enqueueAction(action)
+    this.#contextDidChange(action)
+  }
+
+  /**
+   * Dispatch with an immediate outcome. Pending work still runs to completion;
+   * use run() instead when completion or rejection must be awaited.
+   */
+  dispatch(action: RuntimeAction): RuntimeDispatchResult {
+    const observation: RuntimeDispatchObservation = {
+      matched: true,
+    }
+    const bridge = this.#compositionBridge
+    if (bridge) {
+      void bridge.dispatch(this, action, observation).catch(bridge.report)
+      return this.#dispatchResult(observation)
+    }
+
+    const promise = this.#enqueueAction(action, observation)
+    // Queue failures are reported through runtime-error / queue-failure monitors.
+    // Observe rejection even when the caller only needs a native-event decision.
+    void promise.then(
+      () => {
+        try {
+          this.#contextDidChange(action)
+        } catch (error) {
+          this.#queueRunnerOptions.onRuntimeError(actionCommand(action), error)
+        }
+      },
+      () => undefined,
+    )
+    return this.#dispatchResult(observation)
+  }
+
+  #dispatchResult(
+    observation: RuntimeDispatchObservation,
+  ): RuntimeDispatchResult {
+    const status = observation.branch?.status ?? "failed"
+    return {
+      status:
+        status === "completed"
+          ? observation.matched
+            ? "handled"
+            : "unhandled"
+          : status,
+      state: this.currentState(),
+    }
+  }
+
+  #enqueueAction(
+    action: RuntimeAction,
+    observation?: RuntimeDispatchObservation,
+  ): Promise<void> {
     const promise = new Promise<void>((resolve, reject) => {
-      this.#queue.push(
-        createQueueItem(toRuntimeCommand(action), resolve, reject),
-      )
+      const item = createQueueItem(toRuntimeCommand(action), resolve, reject)
+      if (observation) {
+        observation.branch = item.branch
+        this.#dispatches.set(item, observation)
+      }
+      this.#queue.push(item)
 
       if (this.#monitors.size > 0) {
         this.#emitMonitor({
@@ -995,9 +1061,7 @@ export class Runtime<
       void this.#processQueueHead()
     }
 
-    await promise
-
-    this.#contextDidChange(action)
+    return promise
   }
 
   async runAndSelect<W extends SelectorWhen, R>(
@@ -1038,7 +1102,17 @@ export class Runtime<
       }
       this.#compositionBridge = bridge
     },
-    execute: (command: RuntimeDebugCommand) => this.#executeCommand(command),
+    execute: (
+      command: RuntimeDebugCommand,
+      observation?: RuntimeDispatchObservation,
+    ) => {
+      this.#compositionDispatch = observation
+      try {
+        return this.#executeCommand(command)
+      } finally {
+        this.#compositionDispatch = undefined
+      }
+    },
     started: (command: RuntimeDebugCommand, queueSize: number) =>
       this.#queueRunnerOptions.onCommandStarted(command, queueSize),
     completed: (
@@ -1281,10 +1355,12 @@ export class Runtime<
       throw new MissingCurrentState("Must provide a current state")
     }
 
-    if (
-      !LIFECYCLE_ACTION_TYPES.has(action.type) &&
-      targetState[STATE_ACTION_MATCHER]?.(action) === false
-    ) {
+    const matched = targetState[STATE_ACTION_MATCHER]?.(action) !== false
+    const observation = this.#executingItem
+      ? this.#dispatches.get(this.#executingItem)
+      : this.#compositionDispatch
+    if (observation) observation.matched = matched
+    if (!LIFECYCLE_ACTION_TYPES.has(action.type) && !matched) {
       this.#emitMonitor({
         type: "action-unhandled",
         action,

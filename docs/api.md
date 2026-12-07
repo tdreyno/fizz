@@ -358,6 +358,7 @@ Create a runtime that can execute actions, transitions, and effects.
 The returned `Runtime` is the main execution object. The most commonly used methods are:
 
 - `run(action)`
+- `dispatch(action)`
 - `runAndSelect(action, selectorOrProject)`
 - `runUntil(action, matcher, options?)`
 - `waitUntil(matcher, options?)`
@@ -582,6 +583,39 @@ const outcome = await runtime.flushAsync("save", { timeoutMs: 3000 })
 ```
 
 See [Async](./async.md#async-introspection-and-flush) for full documentation and examples.
+
+### `dispatch` and `run`
+
+`runtime.dispatch(action): RuntimeDispatchResult` returns synchronously:
+
+```ts
+type RuntimeDispatchResult = {
+  status: "handled" | "unhandled" | "failed" | "pending"
+  state: RuntimeState
+}
+```
+
+`handled` means actual handler/executor matching and synchronous completion of
+the generated command tree, not action declaration membership. No-ops and
+guarded handlers count. `unhandled` means no match without failure; a throwing
+unhandled-action policy produces `failed`. Synchronous queue failures produce
+`failed` without rolling back applied state. `pending` means queued work or
+an executor/forwarder promise still has to complete. `state` is the current
+state at return, final for fully synchronous work, otherwise partial.
+
+`runtime.run(action): Promise<void>` retains its existing completion and
+rejection behavior. Both methods advance synchronous state work before
+returning when the queue is idle, including generated lifecycle commands.
+Background async jobs and timers are not awaited merely because they were
+scheduled by this action. Nested/parallel wrappers currently suspend parent
+completion even for synchronous children. Synchronous keyed-composition routes
+are included in the dispatch outcome.
+
+Dispatch outcomes do not mutate or expose a completion promise. Subscribe to
+runtime failure monitors for later failures; use `run` instead when awaiting
+completion/rejection is required. Context/selector notifications keep their
+existing promise-completion timing. See [Dispatch semantics](./architecture.md#dispatch-semantics)
+for a native-event example, pending policies, and precise child boundaries.
 
 ### `runAndSelect`
 

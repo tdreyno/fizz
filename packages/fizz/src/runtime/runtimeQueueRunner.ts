@@ -93,8 +93,12 @@ export const processRuntimeQueueHead = async <Command>(
         options.queue.unshift(...items)
       }
 
+      // Track actual command execution separately from promise bookkeeping.
+      head.branch.remaining += items.length - 1
+      if (head.branch.remaining === 0) head.branch.status = "completed"
       void promise.then(onComplete, onError)
     } catch (e) {
+      head.branch.status = "failed"
       let root = head
       while (root.parent) {
         root = root.parent
@@ -117,7 +121,10 @@ export const processRuntimeQueueHead = async <Command>(
         }
       }
       options.queue.splice(0, options.queue.length, ...retained)
-      dropped.forEach(queued => queued.onError(e))
+      dropped.forEach(queued => {
+        queued.branch.status = "failed"
+        queued.onError(e)
+      })
       onError(e)
       options.onRuntimeError(item, e)
       options.onQueueFailure(head, e, dropped, retained)

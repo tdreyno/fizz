@@ -1,10 +1,16 @@
 import { externalPromise } from "../util.js"
 
+export type RuntimeQueueBranch = {
+  remaining: number
+  status: "pending" | "completed" | "failed"
+}
+
 export type RuntimeQueueItem<Command> = {
   id: number
   item: Command
   parent: RuntimeQueueItem<Command> | undefined
   depth: number
+  branch: RuntimeQueueBranch
   onComplete: () => void
   onError: (e: unknown) => void
 }
@@ -21,6 +27,7 @@ export const createQueueItem = <Command>(
   item,
   parent,
   depth: (parent?.depth ?? 0) + 1,
+  branch: parent?.branch ?? { remaining: 1, status: "pending" },
   onComplete,
   onError,
 })

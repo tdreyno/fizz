@@ -19,6 +19,48 @@ The main Fizz package exports its public surface from `packages/fizz/src/index.t
 
 When answering API questions, prefer the exported surface over internal implementation details.
 
+## Immediate dispatch
+
+`runtime.dispatch(action): RuntimeDispatchResult` synchronously returns
+`{ status: "handled" | "unhandled" | "failed" | "pending", state: RuntimeState }`.
+Use it for native-event decisions such as `preventDefault()`; choose the host's
+pending policy explicitly because waiting is too late to cancel the event.
+
+Status comes from actual execution, not `canHandle` or declaration membership.
+`handled` means the root handler/executor matched and its generated command tree
+completed. No-ops and guards declining a transition still match. `unhandled`
+means no match and no failure; `unhandledAction: "throw"` produces `failed`.
+`failed` includes synchronous handler/effect/lifecycle errors and processing
+limits. Applied work is not rolled back. `pending` means an already-running
+queue or a suspended handler/forwarder, even for an already-resolved promise.
+The result never changes status later; state is the actual current state
+object at return, not a deep snapshot.
+
+Both `dispatch` and Promise-based `run` execute synchronous generated commands,
+including `Exit` / `BeforeEnter` / `Enter`, before returning on an idle queue.
+Generated asynchronous entry work can leave a newly installed state pending.
+`run` retains its existing completion/rejection behavior. Neither method waits
+for background `startAsync` jobs, timers, intervals, or frames just because it
+scheduled them: their callbacks start separate dispatch branches. Awaited
+handler promises, unlike those jobs, belong to the initiating command tree.
+
+Nested initialization and forwarding have internal async wrappers: synchronous
+child transitions/entry effects happen immediately, but the parent's child
+publication/update and `afterForward` wait. Parallel entry starts children
+immediately but publishes its runtime map later; forwarding advances synchronous
+children immediately but awaits before updating the parent. These parent results
+are `pending`; a child promise also limits child progress to its synchronous
+prefix. Do not promise full synchronous nested/parallel chains.
+
+Keyed compositions account for synchronous output routing in the same causal
+tree; asynchronous routed work or dispatch during a shared drain is pending.
+Context/selector/path notifications retain promise-completion timing, not an
+immediate per-update flush. Dispatch observes queue rejection internally;
+`runtime-error` / `queue-failure` monitors report synchronous and later failures.
+Use `run` instead when the caller needs to await completion or receive rejection,
+not as a second send of an already-dispatched action. See
+[Dispatch semantics](../../../docs/architecture.md#dispatch-semantics).
+
 ## Queue failures
 
 `unhandledAction` is `"ignore"` by default; `"warn"` logs and `"throw"`
