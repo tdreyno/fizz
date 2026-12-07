@@ -85,3 +85,8 @@ dispatch. Errors reject the runtime drain.
 For diagrams from a compiled, default-exported machine, see
 [CLI](./cli.md). Use only trusted modules: loading one executes its module
 initialization.
+
+Machines can also declare [host capabilities](./host-capabilities.md) with payload
+schemas. `describeMachine(machine).capabilities` maps required names to their
+schemas. Runtime creation checks availability independently of the contract
+policy; capability payloads use the same schema adapter and violation policy.

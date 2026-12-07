@@ -11,12 +11,18 @@ import type {
   StartTimerEffectData,
 } from "../effect.js"
 
-export type RuntimeEffectHandler<Command> = (item: Effect<unknown>) => Command[]
+export type RuntimeEffectHandler<
+  Command,
+  Result extends Command[] | Promise<Command[]> = Command[],
+> = (item: Effect<unknown>) => Result
 
-export type RuntimeEffectHandlerRegistry<Command> = Map<
-  string,
-  RuntimeEffectHandler<Command>
->
+export type RuntimeEffectHandlerRegistry<
+  Command,
+  Result extends Command[] | Promise<Command[]> = Command[],
+> = Map<string, RuntimeEffectHandler<Command, Result>>
+
+export type AsyncRuntimeEffectHandlerRegistry<Command> =
+  RuntimeEffectHandlerRegistry<Command, Command[] | Promise<Command[]>>
 
 type EffectHandlers<Command, OutputAction> = {
   emitOutput?: (action: OutputAction) => void
@@ -146,8 +152,8 @@ export const createEffectHandlerRegistry = <Command, OutputAction>(
 }
 
 export const registerEffectHandlers = <Command>(
-  registry: RuntimeEffectHandlerRegistry<Command>,
-  handlers: RuntimeEffectHandlerRegistry<Command>,
+  registry: AsyncRuntimeEffectHandlerRegistry<Command>,
+  handlers: AsyncRuntimeEffectHandlerRegistry<Command>,
 ): void => {
   handlers.forEach((handler, label) => {
     if (registry.has(label)) {
@@ -161,10 +167,10 @@ export const registerEffectHandlers = <Command>(
 export const dispatchEffect = <Command>(
   item: Effect<unknown>,
   options: {
-    registry: RuntimeEffectHandlerRegistry<Command>
+    registry: AsyncRuntimeEffectHandlerRegistry<Command>
     runEffect: (effect: Effect<unknown>) => void
   },
-): Command[] => {
+): Command[] | Promise<Command[]> => {
   const handler = options.registry.get(item.label)
 
   if (!handler) {

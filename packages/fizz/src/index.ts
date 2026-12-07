@@ -43,6 +43,7 @@ export {
   timerCompleted,
   timerStarted,
 } from "./action.js"
+export * from "./capability.js"
 export type {
   CompositionConnection,
   CompositionMachine,
