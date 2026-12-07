@@ -36,20 +36,6 @@ const requireGlobal = <T>(value: T | null | undefined, message: string): T => {
   throw new Error(message)
 }
 
-const toScopeDocument = (
-  scope: RuntimeDomQueryScope | undefined,
-): Document | undefined => {
-  if (!scope) {
-    return undefined
-  }
-
-  if ("getElementById" in scope) {
-    return scope
-  }
-
-  return undefined
-}
-
 const toQueryScope = (
   scope: RuntimeDomQueryScope | undefined,
   defaultScope: RuntimeDomQueryScope | undefined,
@@ -98,10 +84,9 @@ const createBaseDomDriver = (
   documentElement: () => globalThis.document?.documentElement ?? null,
   getElementById: (id, scope) => {
     const queryScope = toQueryScope(scope, options.defaultQueryScope)
-    const documentScope = toScopeDocument(queryScope)
 
-    if (documentScope) {
-      return documentScope.getElementById(id)
+    if (queryScope && "getElementById" in queryScope) {
+      return queryScope.getElementById(id)
     }
 
     return queryScope?.querySelector(`#${id}`) ?? null
@@ -117,10 +102,9 @@ const createBaseDomDriver = (
   },
   getElementsByName: (name, scope) => {
     const queryScope = toQueryScope(scope, options.defaultQueryScope)
-    const documentScope = toScopeDocument(queryScope)
 
-    if (documentScope) {
-      return [...documentScope.getElementsByName(name)]
+    if (queryScope && "getElementsByName" in queryScope) {
+      return [...queryScope.getElementsByName(name)]
     }
 
     return [...(queryScope?.querySelectorAll(`[name="${name}"]`) ?? [])]
@@ -362,9 +346,11 @@ registerRuntimeBrowserModuleFactory(options =>
     ...options,
     browserDriver:
       options.browserDriver ??
-      createBrowserDriver({
-        defaultQueryScope: options.defaultDomQueryScope,
-      }),
+      createBrowserDriver(
+        options.defaultDomQueryScope === undefined
+          ? undefined
+          : { defaultQueryScope: options.defaultDomQueryScope },
+      ),
   }),
 )
 

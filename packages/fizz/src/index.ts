@@ -77,6 +77,8 @@ export type {
   StandardSchema,
 } from "./machineContract.js"
 export { describeMachine } from "./machineContract.js"
+export type { PreviewStateOptions, StatePreview } from "./previewState.js"
+export { previewState } from "./previewState.js"
 export type {
   RouteBranch,
   RouteBranchOptions,

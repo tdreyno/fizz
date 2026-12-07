@@ -557,12 +557,18 @@ Or bake the default scope into the driver itself:
 ```typescript
 import { createBrowserDriver } from "@tdreyno/fizz/browser"
 
-const browserDriver = createBrowserDriver({
-  defaultQueryScope: hostElement.shadowRoot ?? undefined,
-})
+const scope = hostElement.shadowRoot
+const browserDriver = createBrowserDriver(
+  scope ? { defaultQueryScope: scope } : undefined,
+)
 ```
 
 `dom.outsidePointerDown(...)` and `dom.outsideFocusIn(...)` prefer `event.composedPath()` when available, which keeps outside detection correct for shadow-boundary event retargeting.
+
+ID queries preserve native `getElementById` for documents and shadow roots,
+including non-CSS IDs. Name queries use native `getElementsByName` only for
+documents, and scoped `querySelectorAll` for elements and shadow roots.
+Omit driver options when the default scope is absent.
 
 In tests, pass a mock driver:
 

@@ -49,6 +49,82 @@ Keyed compositions use `composition.snapshot()` and
 and child snapshots; supply the code-authored definitions and connections again
 when restoring. See [Parallel State Machines](./parallel-state-machines.md#keyed-children-and-output-connections).
 
+## Preview a state without starting it
+
+Storybook fixtures, server-rendered views, and inspectors often need selector
+values without starting timers, opening resources, or notifying a host.
+`previewState(machine, State, data, options?)` returns a synchronous description
+and selector results instead of a live runtime:
+
+```ts
+import type { Enter } from "@tdreyno/fizz"
+import {
+  createMachine,
+  defineInput,
+  previewState,
+  selectWhen,
+  state,
+} from "@tdreyno/fizz"
+
+const currency = defineInput("currency", "USD")
+const Shopping = state<Enter, { total: number }>(
+  {
+    Enter: (_, __, { startTimer }) => startTimer("refresh", 30_000),
+  },
+  { name: "Shopping" },
+)
+const cart = createMachine({
+  inputs: [currency],
+  states: { Shopping },
+  selectors: {
+    summary: selectWhen(
+      Shopping,
+      (data, _, context) => `${data.total} ${context.getInput(currency)}`,
+    ),
+  },
+})
+
+const preview = previewState(
+  cart,
+  Shopping,
+  { total: 25 },
+  {
+    inputs: { currency: "EUR" },
+  },
+)
+preview.state // { name: "Shopping", data: { total: 25 }, schema: undefined }
+preview.selectors.summary // "25 EUR"; no refresh timer starts
+```
+
+Pass the machine's bound state factory, not a transition or a state name.
+State data and selector result types are inferred. For data-less states, omit
+data, or pass `undefined` before the options argument. Input overrides use
+declared names; missing keys use defaults, while an explicit `undefined`
+overrides the default. Unknown input names, duplicate declarations, foreign
+state factories, and selector errors throw.
+
+The description contains `name`, `data`, and the state's optional contract
+`schema`, using the same name-then-map-key lookup as `describeMachine`. Schemas
+are metadata only; preview does not invoke validators. All colocated machine
+selectors are evaluated with the usual matching, default, and matcher rules.
+Their context contains only the preview state as a one-entry history, plus
+effective inputs; it is not the history or inputs of an existing runtime.
+
+Preview never creates a runtime, checks host capabilities, acquires drivers,
+or invokes lifecycle, transition, or effect handlers. Nested and parallel
+states are **parent-only descriptions**: no children are initialized or
+restored. Selectors requiring live child handles or resources are therefore
+not suitable for previews.
+
+Selectors must be pure. Preview runs user-authored selector functions and
+cannot prevent them from causing side effects. It does not clone or mutate
+the supplied data, add restore markers, or expose dispatch methods; treat the
+shared data and input values as immutable inside selectors and consumers.
+It does not accept a `RuntimeSnapshot` or interpret serialized machine code.
+Normal `restoreRuntime` behavior is unchanged: it creates a live runtime and
+enters by default, even though its separate `runLifecycle: false` option can
+skip entry.
+
 ## Worked example: save on change, restore on boot
 
 This example persists a small cart machine to `localStorage` whenever its context changes, and restores it on the next page load.
