@@ -4,7 +4,11 @@ import type {
   RuntimeDomQueryScope,
 } from "./browser/runtimeBrowserDriver.js"
 import type { Context } from "./context.js"
-import { createInitialContext } from "./context.js"
+import {
+  createInitialContext,
+  setContextInputDefinitions,
+  setContextInputs,
+} from "./context.js"
 import type { MachineDefinition } from "./createMachine.js"
 import type { Effect } from "./effect.js"
 import {
@@ -17,6 +21,7 @@ import {
   isStrictMode,
   validateIdentities,
 } from "./identity.js"
+import type { Input, InputValues } from "./inputs.js"
 import type {
   ContractSchemaValidator,
   ContractViolationPolicy,
@@ -32,7 +37,7 @@ import { dispatchEffect } from "./runtime/effectDispatcher.js"
 import type { RuntimeCommandHandlers } from "./runtime/runtimeCommandModule.js"
 import type { SelectorWhen, StateSelector } from "./selectors.js"
 import { runStateSelector } from "./selectors.js"
-import type { BoundStateFn, StateReturn } from "./state.js"
+import type { BoundStateFn, StateReturn, StateTransition } from "./state.js"
 import { STATE_ACTION_MATCHER } from "./state.js"
 import type { StatePathOptions } from "./statePath.js"
 import { getStatePath } from "./statePath.js"
@@ -135,6 +140,8 @@ export type RuntimeOptions = {
   commandHandlers?: RuntimeCommandHandlers
   commandMissingHandler?: "error" | "noop" | "warn"
   clients?: Record<string, unknown>
+  inputs?: InputValues
+  inputDefinitions?: ReadonlyArray<Input<unknown>>
   contract?: MachineContract
   contractSchemaValidator?: ContractSchemaValidator
   contractViolation?: ContractViolationPolicy
@@ -187,14 +194,11 @@ type RuntimeActionMap = {
   [key: string]: (...args: Array<any>) => RuntimeAction
 }
 type RuntimeStateMap = {
-  [key: string]: (...args: Array<any>) => RuntimeState
+  [key: string]: (...args: Array<any>) => StateTransition<string, any, any>
 }
 type RuntimeMachineSelectors<States extends RuntimeStateMap> = Record<
   string,
-  StateSelector<
-    States[keyof States] | ReadonlyArray<States[keyof States]>,
-    unknown
-  >
+  StateSelector<States[keyof States] | ReadonlyArray<States[keyof States]>, any>
 >
 type PromiseBoundActions<AM extends RuntimeActionMap> = {
   [K in keyof AM]: (...args: Parameters<AM[K]>) => {
@@ -288,6 +292,10 @@ export class Runtime<
   readonly #contract: MachineContract | undefined
   readonly #contractSchemaValidator: ContractSchemaValidator | undefined
   readonly #contractViolation: ContractViolationPolicy
+  readonly #inputDefinitions = new Map<string, Input<unknown>>()
+  readonly #inputListeners = new Map<string, Set<(value: unknown) => void>>()
+  #controlledInputs: Record<string, unknown> = {}
+  #uncontrolledInputs: Record<string, unknown> = {}
   readonly #unhandledAction: "ignore" | "warn" | "throw"
   readonly #timerDriver: RuntimeTimerDriver
   #queueMachine = createQueueMachine()
@@ -332,6 +340,23 @@ export class Runtime<
       process.env["NODE_ENV"] === "production"
         ? "ignore"
         : "warn")
+    for (const input of options.inputDefinitions ?? []) {
+      if (this.#inputDefinitions.has(input.name)) {
+        throw new Error(`Duplicate input "${input.name}"`)
+      }
+      this.#inputDefinitions.set(input.name, input)
+      this.#uncontrolledInputs = {
+        ...this.#uncontrolledInputs,
+        [input.name]: input.defaultValue,
+      }
+    }
+    setContextInputDefinitions(context, this.#inputDefinitions)
+    if (
+      options.inputDefinitions !== undefined ||
+      options.inputs !== undefined
+    ) {
+      this.#applyInputs(options.inputs ?? {}, true, false)
+    }
     this.#validActions = Object.keys(internalActions).reduce(
       (sum, action) => sum.add(action.toLowerCase()),
       new Set<string>(),
@@ -541,6 +566,95 @@ export class Runtime<
     return this.context.currentState as RuntimeState
   }
 
+  setInputs(inputs: InputValues): void {
+    this.#applyInputs(inputs, false, true)
+  }
+
+  get controlledInputs(): InputValues {
+    return this.#controlledInputs
+  }
+
+  previewInputs(inputs: InputValues): InputValues {
+    return { ...this.#uncontrolledInputs, ...inputs }
+  }
+
+  setInput<Value>(input: Input<Value>, value: NoInfer<Value>): void {
+    this.#assertInputToken(input)
+    this.setInputs({ [input.name]: value })
+  }
+
+  replaceInputs(inputs: InputValues): void {
+    this.#applyInputs(inputs, true, true)
+  }
+
+  onInputChange<Value>(
+    input: Input<Value>,
+    listener: (value: Value) => void,
+  ): () => void {
+    this.#assertInputToken(input)
+    const listeners = this.#inputListeners.get(input.name) ?? new Set()
+    const wrapped = (value: unknown) => listener(value as Value)
+    listeners.add(wrapped)
+    this.#inputListeners.set(input.name, listeners)
+    return () => listeners.delete(wrapped)
+  }
+
+  requestInputChange<Value>(input: Input<Value>, value: NoInfer<Value>): void {
+    this.#assertInputToken(input)
+    this.#validateInputs({ ...this.context.inputs, [input.name]: value })
+    if (!Object.hasOwn(this.#controlledInputs, input.name)) {
+      const next = { ...this.#uncontrolledInputs, [input.name]: value }
+      const effective = { ...next, ...this.#controlledInputs }
+      this.#uncontrolledInputs = next
+      setContextInputs(this.context, effective)
+      if (!this.#executingItem) this.#contextDidChange()
+    }
+    this.#inputListeners.get(input.name)?.forEach(listener => listener(value))
+  }
+
+  #assertInput(name: string): void {
+    if (!this.#inputDefinitions.has(name)) {
+      throw new Error(`Input "${name}" is not declared`)
+    }
+  }
+
+  #assertInputToken(input: Input<unknown>): void {
+    if (this.#inputDefinitions.get(input.name) !== input) {
+      throw new Error(`Input "${input.name}" is not declared`)
+    }
+  }
+
+  #validateInputs(inputs: InputValues): void {
+    validateContractPayload(
+      this.#contract?.input,
+      inputs,
+      "input",
+      this.#contractViolation,
+      this.#contractSchemaValidator,
+    )
+  }
+
+  #applyInputs(inputs: InputValues, replace: boolean, notify: boolean): void {
+    Object.keys(inputs).forEach(name => this.#assertInput(name))
+    const controlled = replace
+      ? { ...inputs }
+      : { ...this.#controlledInputs, ...inputs }
+    const effective = { ...this.#uncontrolledInputs, ...controlled }
+    this.#validateInputs(effective)
+    const previous = this.context.inputs
+    const changed =
+      Object.keys(effective).some(
+        key =>
+          !Object.hasOwn(previous, key) ||
+          !Object.is(previous[key], effective[key]),
+      ) || Object.keys(previous).some(key => !Object.hasOwn(effective, key))
+    this.#controlledInputs = controlled
+    if (changed) {
+      setContextInputs(this.context, effective)
+      if (notify) this.#contextDidChange()
+    }
+  }
+
   currentHistory() {
     return this.context.history
   }
@@ -590,6 +704,22 @@ export class Runtime<
     this.#contextChangeSubscribers.add(fn)
 
     return () => this.#contextChangeSubscribers.delete(fn)
+  }
+
+  subscribeGuard(
+    guard: (context: Context) => boolean,
+    listener: (next: boolean, previous: boolean | undefined) => void,
+    options?: { emitInitial?: boolean },
+  ): () => void {
+    let previous = guard(this.context)
+    if (options?.emitInitial === true) listener(previous, undefined)
+    return this.onContextChange(context => {
+      const next = guard(context)
+      if (next === previous) return
+      const prior = previous
+      previous = next
+      listener(next, prior)
+    })
   }
 
   subscribeSelector<W extends SelectorWhen, R>(
@@ -758,6 +888,7 @@ export class Runtime<
     this.#transitionSubscribers.clear()
     this.#pathTransitionSubscribers.clear()
     this.#outputSubscribers.clear()
+    this.#inputListeners.clear()
 
     this.#disconnectSubscribers.forEach(disconnect => {
       disconnect()
@@ -1247,6 +1378,7 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
   if (options.clients) {
     runtime.clients = options.clients
   }
+  if (options.inputs !== undefined) runtime.inputs = options.inputs
 
   if (options.contractSchemaValidator) {
     runtime.contractSchemaValidator = options.contractSchemaValidator
@@ -1358,6 +1490,7 @@ export function createRuntimeFromHistory<
   if (machine.contract) {
     runtime.contract = machine.contract
   }
+  if (machine.inputs !== undefined) runtime.inputDefinitions = machine.inputs
 
   return new Runtime(
     createInitialContext(history, context),

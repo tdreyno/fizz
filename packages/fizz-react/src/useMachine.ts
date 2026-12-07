@@ -1,5 +1,5 @@
 import type { MachineDefinition } from "@tdreyno/fizz"
-import { useMemo, useSyncExternalStore } from "react"
+import { useLayoutEffect, useMemo, useSyncExternalStore } from "react"
 
 import type {
   ActionMap,
@@ -67,12 +67,17 @@ export function useMachine<
       : options,
   )
 
-  const contextValue = useSyncExternalStore(
-    subscribeIfEnabled(!disableAutoSelectors, store.subscribe),
-    store.getSnapshot,
-    store.getSnapshot,
+  const version = useSyncExternalStore(
+    subscribeIfEnabled(!disableAutoSelectors, store.subscribeHost),
+    store.getHostSnapshot,
+    store.getHostSnapshot,
   )
-  const machineHandle = useMemo(() => createMachineHandleFromStore(store), [])
+  const renderSnapshot = store.getRenderSnapshot(options.inputs)
+  const machineHandle = useMemo(
+    () => createMachineHandleFromStore(store, renderSnapshot, version),
+    [store, renderSnapshot, version],
+  )
+  useLayoutEffect(() => machineHandle.__commitRender(), [machineHandle])
 
-  return disableAutoSelectors ? machineHandle : contextValue
+  return disableAutoSelectors ? machineHandle : renderSnapshot
 }

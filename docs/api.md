@@ -206,7 +206,7 @@ const cartRoute = route<CartData>()
 const Cart = state<typeof enter, CartData>({ Enter: cartRoute })
 ```
 
-`route<Data, Payload>(options?)` takes the handler's data and payload types as explicit generics. `.when(predicate, target, options?)` accepts a synchronous, pure predicate `(data, payload) => boolean` (or a TypeScript type guard `(data, payload) => data is Narrowed` that narrows the target's `data` locally). The target receives `(data, payload, utils)` and may return anything a handler can, including a transition, effect, action, array, or a bare data value (implicit update). It may also be async. A bare `BoundStateFn` is accepted directly and is called with the current data. The branch `options?` accepts `{ id?, label? }` for tooling (see `getRouteMetadata`).
+`route<Data, Payload>(options?)` takes the handler's data and payload types as explicit generics. `.when(predicate, target, options?)` accepts a synchronous, pure predicate `(data, payload, utils?) => boolean` (or a TypeScript type guard that narrows the target's `data` locally). The optional `utils.getInput(...)` reads a declared input when the route runs as a state handler. The target receives `(data, payload, utils)` and may return anything a handler can, including a transition, effect, action, array, or a bare data value (implicit update). It may also be async. A bare `BoundStateFn` is accepted directly and is called with the current data. The branch `options?` accepts `{ id?, label? }` for tooling (see `getRouteMetadata`).
 
 `.otherwise(target, options?)` is an optional final unconditional branch. When no branch matches and there is no `otherwise`, the handler returns `undefined`, which keeps the machine in its current state. An empty `route()` always stays.
 

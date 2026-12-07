@@ -1,3 +1,4 @@
+import type { Input, InputValues } from "./inputs.js"
 import type { StateTransition } from "./state.js"
 
 /**
@@ -154,11 +155,46 @@ interface Options {
     | ((msgs: readonly unknown[], level: "error" | "warn" | "log") => void)
 }
 
+const setInputs = Symbol("set context inputs")
+const setInputDefinitions = Symbol("set context input definitions")
+
 export class Context {
   constructor(
     public history: History,
     private readonly options_: Omit<Options, "maxHistory">,
+    private inputs_: InputValues = {},
+    private inputDefinitions_: ReadonlyMap<string, Input<unknown>> = new Map(),
   ) {}
+
+  get inputs(): InputValues {
+    return this.inputs_
+  }
+
+  withInputs(inputs: InputValues): Context {
+    return new Context(
+      this.history,
+      this.options_,
+      inputs,
+      this.inputDefinitions_,
+    )
+  }
+
+  [setInputs](inputs: InputValues): void {
+    this.inputs_ = inputs
+  }
+
+  [setInputDefinitions](
+    definitions: ReadonlyMap<string, Input<unknown>>,
+  ): void {
+    this.inputDefinitions_ = definitions
+  }
+
+  getInput<Value>(input: Input<Value>): Value {
+    if (this.inputDefinitions_.get(input.name) !== input) {
+      throw new Error(`Input "${input.name}" is not declared`)
+    }
+    return this.inputs[input.name] as Value
+  }
 
   get enableLogging() {
     return this.options_.enableLogging
@@ -172,6 +208,14 @@ export class Context {
     return this.history.current
   }
 }
+
+export const setContextInputs = (context: Context, inputs: InputValues): void =>
+  context[setInputs](inputs)
+
+export const setContextInputDefinitions = (
+  context: Context,
+  definitions: ReadonlyMap<string, Input<unknown>>,
+): void => context[setInputDefinitions](definitions)
 
 export const createInitialContext = <
   T extends StateTransition<string, any, any>,
