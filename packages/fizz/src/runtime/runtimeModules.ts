@@ -6,7 +6,7 @@ import type { Context } from "../context.js"
 import type { Runtime } from "../runtime.js"
 import type { RuntimeAsyncDriver } from "./asyncDriver.js"
 import { registerRuntimeInChromeDebuggerRegistry } from "./debugHook.js"
-import type { RuntimeEffectHandlerRegistry } from "./effectDispatcher.js"
+import type { AsyncRuntimeEffectHandlerRegistry } from "./effectDispatcher.js"
 import {
   createEffectHandlerRegistry,
   registerEffectHandlers,
@@ -31,7 +31,7 @@ import type { RuntimeTimerDriver } from "./timerDriver.js"
 
 type RuntimeModulesOptions<OutputAction> = {
   actionCommand: (action: RuntimeAction) => RuntimeDebugCommand
-  capabilityHandlers?: RuntimeEffectHandlerRegistry<RuntimeDebugCommand>
+  capabilityHandlers?: AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand>
   asyncDriver: RuntimeAsyncDriver
   browserDriver?: RuntimeBrowserDriver
   defaultDomQueryScope?: RuntimeDomQueryScope
@@ -51,7 +51,7 @@ type RuntimeModulesOptions<OutputAction> = {
 
 export type RuntimeModuleSet = {
   disconnect: () => void
-  effectHandlers: RuntimeEffectHandlerRegistry<RuntimeDebugCommand>
+  effectHandlers: AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand>
   getDiagnostics: () => RuntimeDiagnosticsSnapshot
   prepareForGoBack: () => void
   prepareForTransition: (targetState: RuntimeState) => void
@@ -199,15 +199,13 @@ export const createRuntimeModules = <OutputAction>(
     missingHandlerPolicy: options.missingCommandHandlerPolicy,
     runAction: options.runAction,
   })
-  const effectHandlers = createEffectHandlerRegistry<
-    RuntimeDebugCommand,
-    OutputAction
-  >({
-    emitOutput: output => {
-      options.emitOutput(output)
-    },
-    handleGoBack: () => options.handleGoBack(),
-  })
+  const effectHandlers: AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand> =
+    createEffectHandlerRegistry<RuntimeDebugCommand, OutputAction>({
+      emitOutput: output => {
+        options.emitOutput(output)
+      },
+      handleGoBack: () => options.handleGoBack(),
+    })
   const registryRegistration = registerRuntimeInChromeDebuggerRegistry(
     options.debugLabel === undefined
       ? {

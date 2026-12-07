@@ -39,7 +39,7 @@ import type {
   RuntimeDispatchObservation,
 } from "./runtime/compositionBridge.js"
 import { COMPOSITION_BRIDGE } from "./runtime/compositionBridge.js"
-import type { RuntimeEffectHandlerRegistry } from "./runtime/effectDispatcher.js"
+import type { AsyncRuntimeEffectHandlerRegistry } from "./runtime/effectDispatcher.js"
 import { dispatchEffect } from "./runtime/effectDispatcher.js"
 import type { RuntimeCommandHandlers } from "./runtime/runtimeCommandModule.js"
 import type { SelectorWhen, StateSelector } from "./selectors.js"
@@ -286,7 +286,7 @@ export class Runtime<
   readonly #transitionSubscribers = new Set<TransitionSubscriber>()
   readonly #pathTransitionSubscribers = new Set<PathTransitionRegistration>()
   readonly #disconnectSubscribers = new Set<() => void>()
-  readonly #effectHandlers: RuntimeEffectHandlerRegistry<RuntimeDebugCommand>
+  readonly #effectHandlers: AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand>
   #lastContextState: RuntimeState | undefined
   #lastAction: RuntimeAction | undefined
   #actionInFlight: RuntimeAction | undefined

@@ -8,7 +8,7 @@ import type {
   ContractViolationPolicy,
 } from "../machineContract.js"
 import { validateContractPayload } from "../machineContract.js"
-import type { RuntimeEffectHandlerRegistry } from "./effectDispatcher.js"
+import type { AsyncRuntimeEffectHandlerRegistry } from "./effectDispatcher.js"
 import { effectCommand } from "./runtimeCommandFactory.js"
 import type { RuntimeDebugCommand } from "./runtimeContracts.js"
 
@@ -17,7 +17,7 @@ export const createCapabilityRegistry = (
   registrations: ReadonlyArray<CapabilityRegistration>,
   policy: ContractViolationPolicy,
   validator?: ContractSchemaValidator,
-): RuntimeEffectHandlerRegistry<RuntimeDebugCommand> => {
+): AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand> => {
   const implementations = new Map<string, CapabilityRegistration>()
   for (const registration of registrations) {
     if (implementations.has(registration.name)) {
