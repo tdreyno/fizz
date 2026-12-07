@@ -134,6 +134,106 @@ Use `createParallelMachine(...)` when:
 - the parent should broadcast shared actions to all matching branches
 - branch lifecycles should all begin when the parallel parent enters
 
+## Keyed children and output connections
+
+Use `createComposition` when children are added or removed by key, or when one
+child's output should become another child's action rather than a broadcast.
+The composition owns the live runtimes outside state data.
+
+```typescript
+import type { ActionCreatorType } from "@tdreyno/fizz"
+import {
+  action,
+  connect,
+  createComposition,
+  createMachine,
+  output,
+  state,
+} from "@tdreyno/fizz"
+
+const send = action("Send").withPayload<number>()
+const sent = action("Sent").withPayload<number>()
+const receive = action("Receive").withPayload<string>()
+
+const Sender = state<ActionCreatorType<typeof send>>(
+  { Send: (_, value) => output(sent(value)) },
+  { name: "Sender" },
+)
+const Receiver = state<ActionCreatorType<typeof receive>, string[]>(
+  { Receive: (messages, value, { update }) => update([...messages, value]) },
+  { name: "Receiver" },
+)
+const sender = createMachine({
+  actions: { send },
+  outputs: { sent },
+  initialState: Sender(),
+  states: { Sender },
+})
+const receiver = createMachine({
+  actions: { receive },
+  initialState: Receiver([]),
+  states: { Receiver },
+})
+
+const options = {
+  machines: { sender, receiver },
+  connections: [
+    connect("left", sent, "right", receive, {
+      filter: value => value > 0,
+      map: value => String(value),
+    }),
+  ],
+}
+const composition = createComposition(options)
+await composition.spawn("left", "sender")
+await composition.spawn("right", "receiver")
+await composition.run("left", send(2))
+// ["2"]
+console.log(composition.child("right").currentState().data)
+await composition.reorder(["right", "left"])
+await composition.stop("left")
+```
+
+`connect` checks output and input payload types; a `map` is required when they
+are incompatible. `composition.describe()` lists declared source, output,
+target, action and whether a filter or map is present. It does not infer
+connections from handlers. A connection is active only while both keyed
+children exist: outputs emitted before a target is spawned or after it stops
+are not replayed. Reusing the key reconnects it. Duplicate keys and invalid
+reorder lists reject; reordering does not recreate children.
+
+Connected actions share the composition's queue, causal-depth and per-drain
+limits, and `queueFailurePolicy` (`"isolate-branch"` by default). A `run`
+rejects if a filter, map, or forwarded action fails. Timer and asynchronous
+callbacks start new queue branches; errors from those background dispatches are
+also reported to `onError` (default: `console.error`). Child options such as
+drivers and monitors can be supplied through `childOptions`; queue limits and
+failure policy belong to the composition. Public output subscribers retain
+their normal isolated failure behavior. Existing nested and parallel machines
+retain their own child-runtime behavior and limits.
+
+`composition.snapshot()` returns a plain composition snapshot with keys,
+registered definition names, and child runtime snapshots, not live runtimes.
+Capture it after awaiting outstanding operations. Restore using the same
+code-authored `machines` and `connections`:
+
+```typescript
+import { restoreComposition } from "@tdreyno/fizz"
+
+const snapshot = composition.snapshot()
+composition.disconnect()
+const restored = await restoreComposition(options, snapshot)
+restored.disconnect()
+```
+
+Restore validates each machine's ID/version and state names, creates all
+children from registered definitions, then re-runs their entry lifecycles.
+Outputs from those entry lifecycles are routed after all children enter.
+Callbacks and machine definitions are never serialized. Stopping a child or
+disconnecting the composition releases its resources and currently active
+nested and parallel descendants; it does not cancel an already executing
+user-written async handler.
+
 ## Related Docs
 
 - [Architecture](./architecture.md)

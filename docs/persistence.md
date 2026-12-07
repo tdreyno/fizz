@@ -43,6 +43,12 @@ Because restore looks up states by name, persistence effectively requires **name
 
 Set `id` and `version` on `createMachine(...)` to identify a machine and its persisted schema. These optional values are recorded as `machineId` and `machineVersion`; restore rejects a mismatch, including when a value exists on only one side. Snapshots and machines without either field remain compatible with the legacy behavior. Parallel branches carry and validate their own identities.
 
+Keyed compositions use `composition.snapshot()` and
+`restoreComposition(options, snapshot)` rather than `getSnapshot` and
+`restoreRuntime`. Their snapshots contain ordered child keys, definition names,
+and child snapshots; supply the code-authored definitions and connections again
+when restoring. See [Parallel State Machines](./parallel-state-machines.md#keyed-children-and-output-connections).
+
 ## Worked example: save on change, restore on boot
 
 This example persists a small cart machine to `localStorage` whenever its context changes, and restores it on the next page load.

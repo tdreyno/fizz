@@ -10,8 +10,42 @@ Parallel composition in Fizz is exposed through:
 - `getParallelRuntimes(...)`
 - machine roots created with `createMachine(...)`
 - per-branch overrides with `.withInitialState(...)`
+- `createComposition(...)`, `connect(...)`, and `restoreComposition(...)` for
+  keyed children and output-to-action connections
 
 The exported surface comes from `packages/fizz/src/index.ts`. Prefer these public helpers over internal runtime details.
+
+## Keyed Composition
+
+`createComposition({ machines, connections, maxCausalDepth, maxItemsPerDrain,
+queueFailurePolicy, childOptions, onError })` owns live keyed child runtimes
+outside state data. Register code-authored machine definitions by name and
+declare connections with `connect(sourceKey, outputCreator, targetKey,
+actionCreator, { filter, map })`. Filter and map receive the output payload;
+map is required for incompatible payload types.
+
+Use `await composition.spawn(key, definitionName)`, `await
+composition.run(key, action)`, `composition.child(key)`, `await
+composition.reorder(keys)`, `await composition.stop(key)`, and
+`composition.disconnect()`. Reorder requires each active key exactly once and
+keeps runtime identity. An absent endpoint disables its connection; spawning
+that key again reconnects it. `describe()` returns declared endpoint names and
+filter/map presence, not inferred handler graphs.
+
+The composition queue owns connected delivery and its failure policy and
+limits; forwarding errors reject the originating run. Scheduled dispatches
+start new branches and report errors through `onError` (default
+`console.error`). Public output subscribers remain isolated. Existing nested
+and parallel machines keep their independent child-runtime semantics.
+
+`composition.snapshot()` records ordered keys, definition names, and child
+snapshots only. Capture after awaiting work. `restoreComposition(options,
+snapshot)` uses registered definitions, validates child machine identity,
+rebuilds every child and re-runs entry before delivering entry outputs.
+Definitions and callbacks are not serialized. Stopping a child or disconnecting
+the composition tears down its resources and currently active nested and
+parallel descendants, but cannot cancel a user-written handler already
+executing.
 
 ## When To Use Parallel Composition
 

@@ -43,6 +43,17 @@ export {
   timerCompleted,
   timerStarted,
 } from "./action.js"
+export type {
+  CompositionConnection,
+  CompositionMachine,
+  CompositionOptions,
+  CompositionSnapshot,
+} from "./composition.js"
+export {
+  connect,
+  createComposition,
+  restoreComposition,
+} from "./composition.js"
 export type { ConnectExternalSnapshotOptions } from "./connectExternalSnapshot.js"
 export { connectExternalSnapshot } from "./connectExternalSnapshot.js"
 export * from "./context.js"

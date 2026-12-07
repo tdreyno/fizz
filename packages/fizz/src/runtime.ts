@@ -25,6 +25,8 @@ import type {
 import { validateContractPayload } from "./machineContract.js"
 import type { RuntimeAsyncDriver } from "./runtime/asyncDriver.js"
 import { createDefaultAsyncDriver } from "./runtime/asyncDriver.js"
+import type { CompositionBridge } from "./runtime/compositionBridge.js"
+import { COMPOSITION_BRIDGE } from "./runtime/compositionBridge.js"
 import type { RuntimeEffectHandlerRegistry } from "./runtime/effectDispatcher.js"
 import { dispatchEffect } from "./runtime/effectDispatcher.js"
 import type { RuntimeCommandHandlers } from "./runtime/runtimeCommandModule.js"
@@ -281,6 +283,7 @@ export class Runtime<
     root: RuntimeQueueItem<RuntimeDebugCommand> | undefined
   }> = []
   #executingItem: RuntimeQueueItem<RuntimeDebugCommand> | undefined
+  #compositionBridge: CompositionBridge | undefined
   readonly #validActions: Set<string>
   readonly #contract: MachineContract | undefined
   readonly #contractSchemaValidator: ContractSchemaValidator | undefined
@@ -373,6 +376,8 @@ export class Runtime<
           })
         }
 
+        this.#compositionBridge?.output(this, output)
+
         if (options.outputDelivery === "after-drain") {
           let root = this.#executingItem
           while (root?.parent) root = root.parent
@@ -388,7 +393,17 @@ export class Runtime<
       getContext: () => this.context,
       handleGoBack: () => this.#handleGoBack(),
       missingCommandHandlerPolicy: options.commandMissingHandler ?? "noop",
-      runAction: action => this.run(action),
+      runAction: action => {
+        const pending = this.run(action)
+        const bridge = this.#compositionBridge
+        if (bridge) void pending.catch(bridge.report)
+        return pending
+      },
+      runBackgroundAction: action => {
+        const pending = this.run(action)
+        const bridge = this.#compositionBridge
+        return bridge ? pending.catch(bridge.report) : pending
+      },
       runtime: this as Runtime<any, any>,
       timerDriver: this.#timerDriver,
     })
@@ -736,6 +751,8 @@ export class Runtime<
   }
 
   disconnect(): void {
+    this.#compositionBridge?.detach(this)
+    this.#compositionBridge = undefined
     this.#modules.disconnect()
     this.#contextChangeSubscribers.clear()
     this.#transitionSubscribers.clear()
@@ -823,6 +840,11 @@ export class Runtime<
   }
 
   async run(action: RuntimeAction): Promise<void> {
+    if (this.#compositionBridge) {
+      await this.#compositionBridge.dispatch(this, action)
+      return
+    }
+
     const promise = new Promise<void>((resolve, reject) => {
       this.#queue.push(
         createQueueItem(toRuntimeCommand(action), resolve, reject),
@@ -876,6 +898,25 @@ export class Runtime<
 
   async #processQueueHead(): Promise<void> {
     await processRuntimeQueueHead(this.#queueRunnerOptions)
+  }
+
+  [COMPOSITION_BRIDGE] = {
+    attach: (bridge: CompositionBridge) => {
+      if (this.#compositionBridge) {
+        throw new Error("Runtime already belongs to a composition")
+      }
+      this.#compositionBridge = bridge
+    },
+    execute: (command: RuntimeDebugCommand) => this.#executeCommand(command),
+    started: (command: RuntimeDebugCommand, queueSize: number) =>
+      this.#queueRunnerOptions.onCommandStarted(command, queueSize),
+    completed: (
+      command: RuntimeDebugCommand,
+      generated: RuntimeDebugCommand[],
+    ) => this.#queueRunnerOptions.onCommandCompleted(command, generated),
+    failed: (command: RuntimeDebugCommand, error: unknown) =>
+      this.#queueRunnerOptions.onRuntimeError(command, error),
+    notify: (action?: RuntimeAction) => this.#contextDidChange(action),
   }
 
   #executeCommand(

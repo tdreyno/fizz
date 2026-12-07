@@ -43,6 +43,7 @@ type RuntimeModulesOptions<OutputAction> = {
   handleGoBack: () => RuntimeDebugCommand[]
   missingCommandHandlerPolicy: RuntimeMissingCommandHandlerPolicy
   runAction: (action: RuntimeAction) => Promise<void>
+  runBackgroundAction?: (action: RuntimeAction) => Promise<void>
   runtime: Runtime<any, any>
   timerDriver: RuntimeTimerDriver
 }
@@ -157,13 +158,13 @@ export const createRuntimeModules = <OutputAction>(
     asyncDriver: options.asyncDriver,
     emitMonitor: options.emitMonitor,
     getContext: options.getContext,
-    runAction: options.runAction,
+    runAction: options.runBackgroundAction ?? options.runAction,
     timerDriver: options.timerDriver,
   })
   const schedulingModule = createRuntimeSchedulingModule({
     actionCommand: options.actionCommand,
     emitMonitor: options.emitMonitor,
-    runAction: options.runAction,
+    runAction: options.runBackgroundAction ?? options.runAction,
     timerDriver: options.timerDriver,
   })
   const resourceModule = createRuntimeResourceModule({
