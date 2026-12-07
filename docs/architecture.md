@@ -314,6 +314,28 @@ Two practical consequences:
 - `runtime.onContextChange(...)` subscribers are coalesced per drain. They fire once with the final state at the end of the drain, not once per intermediate `update(...)` inside the drain. Monitors (`runtime.addMonitor`) still receive per-command events when you need finer granularity for debugging.
 - `runtime.onPathTransition(...)` and `runtime.subscribeSelector(...)` are derived from the same end-of-drain context change. `onPathTransition(...)` fires when the composed `currentStatePath(...)` changes (including nested child paths, where the top-level name is unchanged and `onTransition(...)` would not fire), and `subscribeSelector(...)` fires only when its selected value changes by the equality function.
 
+### Queue failures
+
+Each `run()` starts a queue branch. Commands produced by that action belong to
+the same branch, including commands produced by other commands. If one fails,
+the default `"isolate-branch"` policy rejects that dispatch with the original
+error, drops and rejects its remaining queued commands, and continues other
+branches. Already applied transitions and effects are not rolled back.
+Separate calls to `run()`, including calls made while a command is running,
+start independent branches; later scheduler callbacks also dispatch separately.
+
+Set `queueFailurePolicy: "abort-drain"` when creating the runtime to discard
+all work already queued at the failure instead. Those dispatches reject with
+the same error rather than remaining pending. The runtime can accept new work
+afterward.
+
+Monitors receive the existing `runtime-error` and a `queue-failure` event.
+The latter contains `failure: { failed, cause, causeChain, dropped }`, where
+items contain `id`, `parentId`, and `command`, and the chain runs from the
+root dispatch to the failed command. If independent work remains, a
+`queue-work-retained` event lists it in `items`. With `"abort-drain"`, `dropped`
+also includes independent queued dispatches.
+
 ## Related Docs
 
 - [Getting Started](./getting-started.md)
