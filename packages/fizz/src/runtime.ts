@@ -63,13 +63,17 @@ import type {
   RuntimeDiagnosticsSnapshot,
   RuntimeMonitor,
   RuntimePathTransitionInfo,
+  RuntimeQueueFailurePolicy,
   RuntimeState,
   RuntimeTransitionInfo,
 } from "./runtime/runtimeContracts.js"
 import type { RuntimeModuleSet } from "./runtime/runtimeModules.js"
 import { createRuntimeModules } from "./runtime/runtimeModules.js"
 import type { RuntimeQueueItem } from "./runtime/runtimeQueue.js"
-import { queueItemsFromCommands } from "./runtime/runtimeQueue.js"
+import {
+  createQueueItem,
+  queueItemsFromCommands,
+} from "./runtime/runtimeQueue.js"
 import { processRuntimeQueueHead } from "./runtime/runtimeQueueRunner.js"
 import type { RuntimeTimerDriver } from "./runtime/timerDriver.js"
 import { createDefaultTimerDriver } from "./runtime/timerDriver.js"
@@ -106,6 +110,9 @@ export type {
   RuntimeMissingCommandHandlerPolicy,
   RuntimeMonitor,
   RuntimePathTransitionInfo,
+  RuntimeQueueFailure,
+  RuntimeQueueFailurePolicy,
+  RuntimeQueueItemInfo,
   RuntimeTransitionInfo,
 } from "./runtime/runtimeContracts.js"
 export type {
@@ -126,6 +133,7 @@ export type RuntimeOptions = {
   contractViolation?: ContractViolationPolicy
   debugLabel?: string
   monitor?: RuntimeMonitor
+  queueFailurePolicy?: RuntimeQueueFailurePolicy
   timerDriver?: RuntimeTimerDriver
   strict?: boolean
   machineId?: string
@@ -356,6 +364,7 @@ export class Runtime<
 
     this.#queueRunnerOptions = {
       executeCommand: item => this.#executeCommand(item),
+      failurePolicy: options.queueFailurePolicy ?? "isolate-branch",
       onCommandCompleted: (command, generatedCommands) => {
         this.#detectTransition()
 
@@ -397,12 +406,38 @@ export class Runtime<
           })
         }
       },
-      processNext: () => this.#processQueueHead(),
-      queue: this.#queue,
-      stopOnError: () => {
-        this.#queueMachine = stopQueueProcessing(this.#queueMachine)
+      onQueueFailure: (failed, cause, dropped, retained) => {
+        if (this.#monitors.size === 0) return
+        const info = (item: RuntimeQueueItem<RuntimeDebugCommand>) => ({
+          command: item.item,
+          id: item.id,
+          parentId: item.parent?.id,
+        })
+        const causeChain = []
+        let current: RuntimeQueueItem<RuntimeDebugCommand> | undefined = failed
+        while (current) {
+          causeChain.unshift(info(current))
+          current = current.parent
+        }
+        this.#emitMonitor({
+          failure: {
+            cause,
+            causeChain,
+            dropped: dropped.map(info),
+            failed: info(failed),
+          },
+          type: "queue-failure",
+        })
+        if (retained.length > 0) {
+          this.#emitMonitor({
+            items: retained.map(info),
+            type: "queue-work-retained",
+          })
+        }
       },
-      toQueueItems: commands => this.#commandsToQueueItems(commands),
+      queue: this.#queue,
+      toQueueItems: (commands, parent) =>
+        this.#commandsToQueueItems(commands, parent),
     }
   }
 
@@ -708,11 +743,9 @@ export class Runtime<
 
   async run(action: RuntimeAction): Promise<void> {
     const promise = new Promise<void>((resolve, reject) => {
-      this.#queue.push({
-        onComplete: resolve,
-        onError: reject,
-        item: toRuntimeCommand(action),
-      })
+      this.#queue.push(
+        createQueueItem(toRuntimeCommand(action), resolve, reject),
+      )
 
       if (this.#monitors.size > 0) {
         this.#emitMonitor({
@@ -829,11 +862,14 @@ export class Runtime<
     })
   }
 
-  #commandsToQueueItems(commands: RuntimeDebugCommand[]): {
+  #commandsToQueueItems(
+    commands: RuntimeDebugCommand[],
+    parent: RuntimeQueueItem<RuntimeDebugCommand>,
+  ): {
     items: RuntimeQueueItem<RuntimeDebugCommand>[]
     promise: Promise<void[]>
   } {
-    return queueItemsFromCommands(commands)
+    return queueItemsFromCommands(commands, parent)
   }
 
   #detectTransition() {
@@ -1072,6 +1108,10 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
 
   if (options.monitor) {
     runtime.monitor = options.monitor
+  }
+
+  if (options.queueFailurePolicy) {
+    runtime.queueFailurePolicy = options.queueFailurePolicy
   }
 
   if (options.timerDriver) {

@@ -1,10 +1,27 @@
 import { externalPromise } from "../util.js"
 
 export type RuntimeQueueItem<Command> = {
+  id: number
   item: Command
+  parent: RuntimeQueueItem<Command> | undefined
   onComplete: () => void
   onError: (e: unknown) => void
 }
+
+let nextQueueItemId = 0
+
+export const createQueueItem = <Command>(
+  item: Command,
+  onComplete: () => void,
+  onError: (error: unknown) => void,
+  parent?: RuntimeQueueItem<Command>,
+): RuntimeQueueItem<Command> => ({
+  id: ++nextQueueItemId,
+  item,
+  parent,
+  onComplete,
+  onError,
+})
 
 const EMPTY_ITEMS: ReadonlyArray<RuntimeQueueItem<unknown>> = []
 const EMPTY_PROMISE: Promise<void[]> = Promise.resolve([])
@@ -12,6 +29,7 @@ const toEmptyArray = (): void[] => []
 
 export const queueItemsFromCommands = <Command>(
   commands: ReadonlyArray<Command>,
+  parent?: RuntimeQueueItem<Command>,
 ): {
   items: RuntimeQueueItem<Command>[]
   promise: Promise<void[]>
@@ -31,13 +49,7 @@ export const queueItemsFromCommands = <Command>(
     const { promise, reject, resolve } = externalPromise<void>()
 
     return {
-      items: [
-        {
-          item: commands[0]!,
-          onComplete: resolve,
-          onError: reject,
-        },
-      ],
+      items: [createQueueItem(commands[0]!, resolve, reject, parent)],
       promise: promise.then(toEmptyArray),
     }
   }
@@ -48,11 +60,7 @@ export const queueItemsFromCommands = <Command>(
   for (let index = 0; index < length; index += 1) {
     const { promise, reject, resolve } = externalPromise<void>()
 
-    items[index] = {
-      item: commands[index]!,
-      onComplete: resolve,
-      onError: reject,
-    }
+    items[index] = createQueueItem(commands[index]!, resolve, reject, parent)
     promises[index] = promise
   }
 

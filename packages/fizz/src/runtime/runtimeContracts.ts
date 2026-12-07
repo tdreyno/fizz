@@ -59,6 +59,18 @@ export type RuntimeDebugCommand =
 export type RuntimeDebugCancellationReason = "cleanup" | "effect" | "restart"
 export type RuntimeDebugResourceReleaseReason = "cleanup" | "effect"
 export type RuntimeMissingCommandHandlerPolicy = "error" | "noop" | "warn"
+export type RuntimeQueueFailurePolicy = "isolate-branch" | "abort-drain"
+export type RuntimeQueueItemInfo = {
+  id: number
+  parentId: number | undefined
+  command: RuntimeDebugCommand
+}
+export type RuntimeQueueFailure = {
+  failed: RuntimeQueueItemInfo
+  cause: unknown
+  causeChain: RuntimeQueueItemInfo[]
+  dropped: RuntimeQueueItemInfo[]
+}
 
 export type RuntimeDiagnosticsSnapshot = {
   listeners: Array<{ target: string; type: string; count: number }>
@@ -117,6 +129,14 @@ export type RuntimeDebugEvent =
       command: RuntimeDebugCommand
       error: unknown
       type: "runtime-error"
+    }
+  | {
+      failure: RuntimeQueueFailure
+      type: "queue-failure"
+    }
+  | {
+      items: RuntimeQueueItemInfo[]
+      type: "queue-work-retained"
     }
   | {
       asyncId: string

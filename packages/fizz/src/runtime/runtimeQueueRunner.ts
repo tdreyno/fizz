@@ -8,10 +8,18 @@ type RuntimeQueueProcessorOptions<Command> = {
   onCommandStarted: (command: Command, queueSize: number) => void
   onQueueEmpty: () => void
   onRuntimeError: (command: Command, error: unknown) => void
-  processNext: () => Promise<void>
+  onQueueFailure: (
+    failed: RuntimeQueueItem<Command>,
+    error: unknown,
+    dropped: RuntimeQueueItem<Command>[],
+    retained: RuntimeQueueItem<Command>[],
+  ) => void
+  failurePolicy: "isolate-branch" | "abort-drain"
   queue: RuntimeQueueItem<Command>[]
-  stopOnError: () => void
-  toQueueItems: (commands: Command[]) => {
+  toQueueItems: (
+    commands: Command[],
+    parent: RuntimeQueueItem<Command>,
+  ) => {
     items: RuntimeQueueItem<Command>[]
     promise: Promise<void[]>
   }
@@ -36,15 +44,14 @@ export const processRuntimeQueueHead = async <Command>(
 
     const { item, onComplete, onError } = head
 
-    options.onCommandStarted(item, options.queue.length)
-
     try {
+      options.onCommandStarted(item, options.queue.length)
       const result = options.executeCommand(item)
       const commands = isThenable(result) ? await result : result
 
       options.onCommandCompleted(item, commands)
 
-      const { items, promise } = options.toQueueItems(commands)
+      const { items, promise } = options.toQueueItems(commands, head)
 
       if (items.length > 0) {
         options.queue.unshift(...items)
@@ -52,12 +59,28 @@ export const processRuntimeQueueHead = async <Command>(
 
       void promise.then(onComplete, onError)
     } catch (e) {
-      options.onRuntimeError(item, e)
+      let root = head
+      while (root.parent) {
+        root = root.parent
+      }
+      const dropped: RuntimeQueueItem<Command>[] = []
+      const retained: RuntimeQueueItem<Command>[] = []
+      for (const queued of options.queue) {
+        let ancestor = queued
+        while (ancestor.parent) {
+          ancestor = ancestor.parent
+        }
+        if (options.failurePolicy === "abort-drain" || ancestor === root) {
+          dropped.push(queued)
+        } else {
+          retained.push(queued)
+        }
+      }
+      options.queue.splice(0, options.queue.length, ...retained)
+      dropped.forEach(queued => queued.onError(e))
       onError(e)
-      options.stopOnError()
-      options.queue.length = 0
-
-      return
+      options.onRuntimeError(item, e)
+      options.onQueueFailure(head, e, dropped, retained)
     }
   }
 }

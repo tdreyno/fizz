@@ -356,6 +356,14 @@ const eventFormatters = {
     ],
     level: "error",
   }),
+  "queue-failure": (event, prefix: string): RuntimeDebugConsoleEntry => ({
+    args: [withPrefix(prefix, "Queue branch failed"), event.failure],
+    level: "error",
+  }),
+  "queue-work-retained": (event, prefix: string): RuntimeDebugConsoleEntry => ({
+    args: [withPrefix(prefix, "Queue work retained"), event.items],
+    level: "log",
+  }),
   "timer-cancelled": (event, prefix: string): RuntimeDebugConsoleEntry => ({
     args: [
       withPrefix(prefix, `Timer cancelled ${event.timeoutId}`),

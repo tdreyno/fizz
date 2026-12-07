@@ -501,9 +501,13 @@ Runtime creation options include:
 - `enableLogging`
 - `customLogger`
 - `monitor`
+- `queueFailurePolicy` (`"isolate-branch"` by default, or `"abort-drain"`)
 - `asyncDriver`
 - `timerDriver`
 - `browserDriver`
+
+See [Queue failures](./architecture.md#queue-failures) for rejection,
+branch-isolation, and monitor event semantics.
 
 Use `browserDriver` when your machine returns browser-oriented built-in effects such as `confirm(...)`, `prompt(...)`, `alert(...)`, `copyToClipboard(...)`, or navigation helpers.
 
