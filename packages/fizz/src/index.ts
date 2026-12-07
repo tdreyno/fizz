@@ -54,6 +54,15 @@ export { createMachine } from "./createMachine.js"
 export * from "./effect.js"
 export * from "./errors.js"
 export type {
+  ContractSchema,
+  ContractSchemaValidator,
+  ContractViolationPolicy,
+  MachineContract,
+  MachineContractTransition,
+  StandardSchema,
+} from "./machineContract.js"
+export { describeMachine } from "./machineContract.js"
+export type {
   RouteBranch,
   RouteBranchOptions,
   RouteBuilder,

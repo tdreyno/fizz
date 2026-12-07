@@ -140,6 +140,53 @@ const createPromptingIo = (
 }
 
 describe("fizz visualize", () => {
+  test("uses a supplied runtime machine's declared transitions instead of static analysis", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "fizz-runtime-graph-"))
+    const runtimePath = join(directory, "machine.mjs")
+    const outputPath = join(directory, "graph.txt")
+
+    try {
+      await writeFile(
+        runtimePath,
+        `const Editing = function Editing() {}
+const Complete = function Complete() {}
+export default {
+  name: "RuntimeMachine",
+  states: { Editing, Complete },
+  outputs: { saved: Object.assign(() => {}, { type: "Saved" }) },
+  initialState: { name: "Editing" },
+  contract: { transitions: [{ from: "Editing", action: "Submit", to: "Complete" }] }
+}
+`,
+      )
+      const { io } = createNonInteractiveIo()
+      const exitCode = await runCli(
+        [
+          "visualize",
+          "--cwd",
+          directory,
+          "--runtime",
+          runtimePath,
+          "--format",
+          "text",
+          "--output",
+          outputPath,
+          "--no-interactive",
+        ],
+        io,
+      )
+
+      expect(exitCode).toBe(0)
+      const result = await readFile(outputPath, "utf8")
+      expect(result).toContain("Machine: RuntimeMachine")
+      expect(result).toContain("Submit -> Complete")
+      expect(result).toContain("Outputs\n- Saved")
+      expect(result).not.toContain("Initializing")
+    } finally {
+      await rm(directory, { force: true, recursive: true })
+    }
+  })
+
   test("shows visualize help for visualize --help", async () => {
     const { io, stderr, stdout } = createNonInteractiveIo()
     const exitCode = await runCli(["visualize", "--help"], io)

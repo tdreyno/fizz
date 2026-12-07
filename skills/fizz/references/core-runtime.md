@@ -19,6 +19,25 @@ The main Fizz package exports its public surface from `packages/fizz/src/index.t
 
 When answering API questions, prefer the exported surface over internal implementation details.
 
+## Machine contracts
+
+`createMachine` accepts optional `contract` metadata: `input`, `actions`,
+`outputs`, `selectors`, and `states` schemas plus `transitions` entries of
+`{ from, action, to }`. Schemas may be Standard Schema or JSON Schema objects;
+action/output keys are action types. `describeMachine(machine)` returns those
+schemas, action/output and selector names, state names, the initial state name
+when known, and explicitly declared transitions. It does not infer transition
+targets from handlers; an omitted `transitions` field means unknown.
+
+`createRuntime(..., { contractViolation, contractSchemaValidator })` validates
+declared action and output payloads. Policies are `"warn"`, `"error"`, and
+`"ignore"`; the default is warn outside production and ignore in production.
+Standard Schema validation must be synchronous; JSON Schema validation requires
+a synchronous adapter returning issue objects. Input, selector, and state
+schemas are descriptive only. `fizz visualize --runtime <compiled-module>`
+executes a trusted default-exported module and renders its declared transitions;
+otherwise visualization falls back to static source analysis.
+
 ## Mental Model
 
 A Fizz machine is built from these pieces:

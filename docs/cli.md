@@ -44,6 +44,7 @@ This is the same shape used in this repository to keep the built-in LoadingMachi
 
 - `--machine <name>` selects one discovered machine by name
 - `--source <path>` targets a specific machine entrypoint
+- `--runtime <path>` loads a compiled, default-exported machine module and uses its declared runtime transition graph
 - `--format <type>` chooses `text`, `svg`, or `mermaid`; repeat it to render multiple formats
 - `--output <path>` writes a single rendered format to one explicit file path
 - `--output-dir <path>` chooses the directory used for generated files
@@ -123,6 +124,13 @@ This example is not a hand-maintained mockup. It comes from the checked artifact
 
 ### What `visualize` discovers
 
+When `--runtime` supplies a machine with `contract.transitions`, the CLI uses
+that runtime description without static discovery. The module is executed when
+loaded, so only use trusted modules. If no transitions are declared, the CLI
+falls back to static discovery using `--source` or `--cwd`. Runtime diagrams
+reflect declared transitions, not transitions inferred from handlers; they do
+not infer nested structure or per-state outputs.
+
 Version 1 intentionally targets explicit machine roots created with `createMachine(...)`.
 
 - machine entrypoints export a `createMachine(...)` result
@@ -138,6 +146,7 @@ That keeps the generated diagrams deterministic and makes it practical to use th
 
 - [Getting Started](./getting-started.md)
 - [Architecture](./architecture.md)
+- [Machine Contracts](./machine-contracts.md)
 - [Nested State Machines](./nested-state-machines.md)
 - [Testing](./testing.md)
 - [API](./api.md)

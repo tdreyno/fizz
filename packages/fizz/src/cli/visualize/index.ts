@@ -12,10 +12,11 @@ import { buildMachineGraph } from "./machineGraph.js"
 import { renderMachineGraphMermaid } from "./renderMermaid.js"
 import { renderMachineGraphSvg } from "./renderSvg.js"
 import { renderMachineGraphText } from "./renderText.js"
+import { loadRuntimeGraph } from "./runtimeGraph.js"
 
 type OutputFormat = "mermaid" | "svg" | "text"
 
-const VISUALIZE_HELP = `fizz visualize\n\nUsage:\n  fizz visualize [options]\n\nOptions:\n  --machine <name>      Select a discovered machine by name\n  --source <path>       Select a specific machine entrypoint or states index file\n  --format <type>       Output format: text, svg, or mermaid. Repeat to render multiple\n  --output <path>       Output file path when rendering a single format\n  --output-dir <path>   Output directory for generated files\n  --cwd <path>          Root directory to search. Defaults to the current working directory\n  --no-interactive      Fail instead of prompting for missing inputs\n  -h, --help            Show this help text\n`
+const VISUALIZE_HELP = `fizz visualize\n\nUsage:\n  fizz visualize [options]\n\nOptions:\n  --machine <name>      Select a discovered machine by name\n  --source <path>       Select a specific machine entrypoint or states index file\n  --runtime <path>      Load a compiled machine module for its runtime graph\n  --format <type>       Output format: text, svg, or mermaid. Repeat to render multiple\n  --output <path>       Output file path when rendering a single format\n  --output-dir <path>   Output directory for generated files\n  --cwd <path>          Root directory to search. Defaults to the current working directory\n  --no-interactive      Fail instead of prompting for missing inputs\n  -h, --help            Show this help text\n`
 
 const parseFormats = (values: Array<string>): Array<OutputFormat> => {
   const formats = values.flatMap(value =>
@@ -174,30 +175,39 @@ export const executeVisualizeCommand = async (
 
   const rootDir = resolve(getOptionValue(parsedArgs, "cwd") ?? process.cwd())
   const interactive = !parsedArgs.options["no-interactive"]
-  const sourceOption = getOptionValue(parsedArgs, "source")
-  const { candidates, project } = await loadMachineCandidates(
-    rootDir,
-    sourceOption,
-  )
+  const runtimePath = getOptionValue(parsedArgs, "runtime")
+  let graph = runtimePath
+    ? await loadRuntimeGraph(resolve(rootDir, runtimePath))
+    : undefined
 
-  if (candidates.length === 0) {
-    io.writeError(`No Fizz machines found under ${rootDir}\n`)
-    return 1
-  }
-
-  const selectedCandidate = await resolveSelectedCandidate(
-    candidates,
-    parsedArgs,
-    interactive,
-    io,
-    rootDir,
-  )
-
-  if (!selectedCandidate) {
-    io.writeError(
-      "Multiple or unspecified machines found. Provide --machine or --source, or run interactively.\n",
+  if (!graph) {
+    const sourceOption = getOptionValue(parsedArgs, "source")
+    const { candidates, project } = await loadMachineCandidates(
+      rootDir,
+      sourceOption,
     )
-    return 1
+
+    if (candidates.length === 0) {
+      io.writeError(`No Fizz machines found under ${rootDir}\n`)
+      return 1
+    }
+
+    const selectedCandidate = await resolveSelectedCandidate(
+      candidates,
+      parsedArgs,
+      interactive,
+      io,
+      rootDir,
+    )
+
+    if (!selectedCandidate) {
+      io.writeError(
+        "Multiple or unspecified machines found. Provide --machine or --source, or run interactively.\n",
+      )
+      return 1
+    }
+
+    graph = buildMachineGraph(project, selectedCandidate)
   }
 
   const formats = await resolveFormats(parsedArgs, interactive, io)
@@ -220,7 +230,6 @@ export const executeVisualizeCommand = async (
     rootDir,
     getOptionValue(parsedArgs, "output-dir") ?? ".",
   )
-  const graph = buildMachineGraph(project, selectedCandidate)
   const renderedGraph: MachineGraph = {
     ...graph,
     sourceFilePath:

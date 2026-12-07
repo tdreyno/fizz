@@ -38,6 +38,7 @@ export type MachineState = {
 export type MachineGraph = {
   entryState: string
   name: string
+  outputs?: Array<string>
   sourceFilePath: string
   stateIndexPath: string
   states: Array<MachineState>

@@ -8,6 +8,12 @@ import { createInitialContext } from "./context.js"
 import type { MachineDefinition } from "./createMachine.js"
 import type { Effect } from "./effect.js"
 import { MissingCurrentState, UnknownStateReturnType } from "./errors.js"
+import type {
+  ContractSchemaValidator,
+  ContractViolationPolicy,
+  MachineContract,
+} from "./machineContract.js"
+import { validateContractPayload } from "./machineContract.js"
 import type { RuntimeAsyncDriver } from "./runtime/asyncDriver.js"
 import { createDefaultAsyncDriver } from "./runtime/asyncDriver.js"
 import type { RuntimeEffectHandlerRegistry } from "./runtime/effectDispatcher.js"
@@ -110,6 +116,9 @@ export type RuntimeOptions = {
   commandHandlers?: RuntimeCommandHandlers
   commandMissingHandler?: "error" | "noop" | "warn"
   clients?: Record<string, unknown>
+  contract?: MachineContract
+  contractSchemaValidator?: ContractSchemaValidator
+  contractViolation?: ContractViolationPolicy
   debugLabel?: string
   monitor?: RuntimeMonitor
   timerDriver?: RuntimeTimerDriver
@@ -240,6 +249,9 @@ export class Runtime<
   readonly #monitors = new Set<RuntimeMonitor>()
   readonly #outputSubscribers = new Set<OutputSubscriber<OAM>>()
   readonly #validActions: Set<string>
+  readonly #contract: MachineContract | undefined
+  readonly #contractSchemaValidator: ContractSchemaValidator | undefined
+  readonly #contractViolation: ContractViolationPolicy
   readonly #timerDriver: RuntimeTimerDriver
   #queueMachine = createQueueMachine()
   readonly #queue: RuntimeQueueItem<RuntimeDebugCommand>[] = []
@@ -253,6 +265,14 @@ export class Runtime<
     public outputActions: OAM = {} as OAM,
     options: RuntimeOptions = {},
   ) {
+    this.#contract = options.contract
+    this.#contractSchemaValidator = options.contractSchemaValidator
+    this.#contractViolation =
+      options.contractViolation ??
+      (typeof process !== "undefined" &&
+      process.env["NODE_ENV"] === "production"
+        ? "ignore"
+        : "warn")
     this.#validActions = Object.keys(internalActions).reduce(
       (sum, action) => sum.add(action.toLowerCase()),
       new Set<string>(),
@@ -283,6 +303,13 @@ export class Runtime<
       commandHandlers: options.commandHandlers ?? {},
       emitMonitor: event => this.#emitMonitor(event),
       emitOutput: output => {
+        validateContractPayload(
+          this.#contract?.outputs?.[output.type],
+          output.payload,
+          `output ${output.type}`,
+          this.#contractViolation,
+          this.#contractSchemaValidator,
+        )
         if (this.#monitors.size > 0) {
           this.#emitMonitor({
             output,
@@ -858,6 +885,13 @@ export class Runtime<
   #executeAction<A extends RuntimeAction>(
     action: A,
   ): RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]> {
+    validateContractPayload(
+      this.#contract?.actions?.[action.type],
+      action.payload,
+      `action ${action.type}`,
+      this.#contractViolation,
+      this.#contractSchemaValidator,
+    )
     if (
       action.type === enter.type &&
       !this.#queueMachine.hasEnteredInitialState
@@ -951,6 +985,14 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
     runtime.clients = options.clients
   }
 
+  if (options.contractSchemaValidator) {
+    runtime.contractSchemaValidator = options.contractSchemaValidator
+  }
+
+  if (options.contractViolation) {
+    runtime.contractViolation = options.contractViolation
+  }
+
   if (options.debugLabel) {
     runtime.debugLabel = options.debugLabel
   }
@@ -1023,6 +1065,9 @@ export function createRuntimeFromHistory<
   }
 
   const { context, runtime } = splitCreateRuntimeOptions(options)
+  if (machine.contract) {
+    runtime.contract = machine.contract
+  }
 
   return new Runtime(
     createInitialContext(history, context),
