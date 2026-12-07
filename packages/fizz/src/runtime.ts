@@ -3,6 +3,10 @@ import type {
   RuntimeBrowserDriver,
   RuntimeDomQueryScope,
 } from "./browser/runtimeBrowserDriver.js"
+import type {
+  CapabilityRegistration,
+  CapabilityRequirement,
+} from "./capability.js"
 import type { Context } from "./context.js"
 import {
   createInitialContext,
@@ -61,6 +65,7 @@ import {
   startQueueProcessing,
   stopQueueProcessing,
 } from "./runtime/queueMachine.js"
+import { createCapabilityRegistry } from "./runtime/runtimeCapabilityModule.js"
 import {
   actionCommand,
   commandsFromStateReturns,
@@ -139,6 +144,8 @@ export type {
 export { createControlledTimerDriver } from "./runtime/timerDriver.js"
 
 export type RuntimeOptions = {
+  capabilities?: ReadonlyArray<CapabilityRegistration>
+  capabilityRequirements?: ReadonlyArray<CapabilityRequirement>
   asyncDriver?: RuntimeAsyncDriver
   browserDriver?: RuntimeBrowserDriver
   defaultDomQueryScope?: RuntimeDomQueryScope
@@ -350,6 +357,12 @@ export class Runtime<
       process.env["NODE_ENV"] === "production"
         ? "ignore"
         : "warn")
+    const capabilityHandlers = createCapabilityRegistry(
+      options.capabilityRequirements ?? [],
+      options.capabilities ?? [],
+      this.#contractViolation,
+      this.#contractSchemaValidator,
+    )
     for (const input of options.inputDefinitions ?? []) {
       if (this.#inputDefinitions.has(input.name)) {
         throw new Error(`Duplicate input "${input.name}"`)
@@ -383,6 +396,7 @@ export class Runtime<
 
     this.#modules = createRuntimeModules<ReturnType<OAM[keyof OAM]>>({
       actionCommand,
+      capabilityHandlers,
       asyncDriver: this.#asyncDriver,
       ...(options.browserDriver === undefined
         ? {}
@@ -1142,7 +1156,9 @@ export class Runtime<
     throw new UnknownStateReturnType(item)
   }
 
-  #handleEffectItem(item: Effect<unknown>): RuntimeDebugCommand[] {
+  #handleEffectItem(
+    item: Effect<unknown>,
+  ): RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]> {
     if (this.strict) {
       const data = item.data
       if (
@@ -1418,6 +1434,11 @@ export class Runtime<
 const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
   const context: RuntimeContextOptions = {}
   const runtime: RuntimeOptions = {}
+  if (options.capabilities !== undefined)
+    runtime.capabilities = options.capabilities
+  if (options.capabilityRequirements !== undefined) {
+    runtime.capabilityRequirements = options.capabilityRequirements
+  }
 
   if (options.customLogger) {
     context.customLogger = options.customLogger
@@ -1567,6 +1588,9 @@ export function createRuntimeFromHistory<
     runtime.contract = machine.contract
   }
   if (machine.inputs !== undefined) runtime.inputDefinitions = machine.inputs
+  if (machine.capabilities !== undefined) {
+    runtime.capabilityRequirements = machine.capabilities
+  }
 
   return new Runtime(
     createInitialContext(history, context),

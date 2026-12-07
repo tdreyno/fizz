@@ -31,6 +31,7 @@ import type { RuntimeTimerDriver } from "./timerDriver.js"
 
 type RuntimeModulesOptions<OutputAction> = {
   actionCommand: (action: RuntimeAction) => RuntimeDebugCommand
+  capabilityHandlers?: RuntimeEffectHandlerRegistry<RuntimeDebugCommand>
   asyncDriver: RuntimeAsyncDriver
   browserDriver?: RuntimeBrowserDriver
   defaultDomQueryScope?: RuntimeDomQueryScope
@@ -223,6 +224,9 @@ export const createRuntimeModules = <OutputAction>(
   registerEffectHandlers(effectHandlers, browserModule.effectHandlers)
   registerEffectHandlers(effectHandlers, commandModule.effectHandlers)
   registerEffectHandlers(effectHandlers, schedulingModule.effectHandlers)
+  if (options.capabilityHandlers) {
+    registerEffectHandlers(effectHandlers, options.capabilityHandlers)
+  }
 
   return {
     disconnect: () => {

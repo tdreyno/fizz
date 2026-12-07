@@ -11,7 +11,9 @@ import type {
   StartTimerEffectData,
 } from "../effect.js"
 
-export type RuntimeEffectHandler<Command> = (item: Effect<unknown>) => Command[]
+export type RuntimeEffectHandler<Command> = (
+  item: Effect<unknown>,
+) => Command[] | Promise<Command[]>
 
 export type RuntimeEffectHandlerRegistry<Command> = Map<
   string,
@@ -164,7 +166,7 @@ export const dispatchEffect = <Command>(
     registry: RuntimeEffectHandlerRegistry<Command>
     runEffect: (effect: Effect<unknown>) => void
   },
-): Command[] => {
+): Command[] | Promise<Command[]> => {
   const handler = options.registry.get(item.label)
 
   if (!handler) {

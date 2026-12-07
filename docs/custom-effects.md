@@ -10,6 +10,10 @@ Use a custom effect when the machine should request work that does not fit the b
 - browser navigation adapters
 - host-specific integration commands
 
+For a machine that must work across different hosts, prefer
+[named host capabilities](./host-capabilities.md). The machine declares a typed
+requirement; runtime construction checks the host registration before work runs.
+
 ## The effect primitive
 
 The public shape is:
@@ -64,6 +68,7 @@ The first shape preserves the machine's decision step. The second leaks side eff
 Fizz treats several labels as built-in runtime commands, including:
 
 - `output`
+- `hostCapability`
 - `startAsync`
 - `cancelAsync`
 - `startTimer`

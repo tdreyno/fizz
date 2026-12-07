@@ -1,3 +1,4 @@
+import type { CapabilityRequirement } from "./capability.js"
 import { isStrictMode, validateIdentities } from "./identity.js"
 import type { Input } from "./inputs.js"
 import type { MachineContract } from "./machineContract.js"
@@ -25,6 +26,7 @@ export type MachineDefinition<
   Clients extends Record<string, unknown> = Record<string, unknown>,
 > = {
   actions?: Actions
+  capabilities?: ReadonlyArray<CapabilityRequirement>
   clients?: Clients
   contract?: MachineContract
   initialState?: InitialState

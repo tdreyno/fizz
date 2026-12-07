@@ -6,6 +6,7 @@ import type {
 } from "./runtimeBrowserDriver.js"
 import { createRuntimeBrowserModule } from "./runtimeBrowserModule.js"
 
+export { createBrowserCapabilities } from "./capabilities.js"
 export * from "./domEffects.js"
 export type { RuntimeDomDriver } from "./runtimeBrowserDriver.js"
 

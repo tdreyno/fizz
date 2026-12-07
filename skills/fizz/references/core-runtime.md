@@ -133,6 +133,33 @@ and state schemas are descriptive only. `fizz visualize --runtime <compiled-modu
 executes a trusted default-exported module and renders its declared transitions;
 otherwise visualization falls back to static source analysis.
 
+## Host capabilities
+
+Use `defineCapability<Payload>(name, schema?)` from the core package to declare
+host-neutral work. Return `capability.effect(payload)` from handlers and list
+requirements in `createMachine({ capabilities: [capability], ... })`. Supply
+`createRuntime(..., { capabilities: [capability.implement(payload => ...)] })`.
+Payload types are shared by the effect factory and implementation callback;
+schemas are Standard Schema or JSON Schema and use `contractViolation` /
+`contractSchemaValidator`. `describeMachine(machine).capabilities` maps names to
+schemas.
+
+Missing implementations throw at runtime construction naming the requirement,
+regardless of validation policy. Duplicate names and undeclared usage are errors.
+Implementations return void, an Effect, a readonly Effect array, or a
+promise/thenable of those values. Returned effects go through the existing
+dispatcher in the same causal branch. Promise implementations suspend the queue;
+`run` awaits and rejects on failures, while `dispatch` reports pending.
+Failures emit normal runtime-error and queue-failure events, not subscriber
+notifications. For background/cancellable work return existing async/resource
+effects; arbitrary host promises have no automatic cancellation lifecycle.
+
+Core standard declarations are `focusRequest`, `pointerCapture`, `pointerRelease`,
+`timerStart`, and `timerCancel`. Targets are strings, never DOM objects.
+`createBrowserCapabilities()` from `@tdreyno/fizz/browser` registers those five
+using existing DOM and timer helpers. Direct browser helpers and driver defaults
+remain unchanged. See [Host capabilities](../../../docs/host-capabilities.md).
+
 ## Inputs
 
 Declare typed tokens with `defineInput(name, defaultValue)` and list them in

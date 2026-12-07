@@ -9,6 +9,15 @@ For Web Components and Shadow DOM, you can opt into scoped defaults with either:
 - `defaultDomQueryScope` on runtime creation
 - `createBrowserDriver({ defaultQueryScope })`
 
+For host-neutral machines, declare core `focusRequest`, `pointerCapture`,
+`pointerRelease`, `timerStart`, or `timerCancel` requirements and pass
+`capabilities: createBrowserCapabilities()` from the browser entry point.
+Focus/pointer `target` strings are element IDs; the adapter returns existing DOM
+method effects and timer effects, preserving scopes, lifecycle actions and timer
+cleanup. Direct helper users need no registration. Custom capabilities can return
+any existing helper effects. See [Host capabilities](../../../docs/host-capabilities.md)
+for payload shapes and failure policies.
+
 ---
 
 ## Why browser effects matter

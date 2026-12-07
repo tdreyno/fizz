@@ -1,3 +1,5 @@
+import type { CapabilityRequirement } from "./capability.js"
+
 type StandardSchemaResult =
   | { readonly value: unknown; readonly issues?: undefined }
   | { readonly issues: ReadonlyArray<{ readonly message: string }> }
@@ -37,6 +39,7 @@ export type ContractSchemaValidator = (
 
 type DescribableMachine = {
   actions?: object
+  capabilities?: ReadonlyArray<CapabilityRequirement>
   contract?: MachineContract
   initialState?: unknown
   name?: string
@@ -78,6 +81,9 @@ export const describeMachine = (machine: DescribableMachine) => {
 
   return {
     name: machine.name,
+    capabilities: Object.fromEntries(
+      (machine.capabilities ?? []).map(({ name, schema }) => [name, schema]),
+    ),
     input: contract?.input,
     actions: namesWithSchemas(machine.actions, contract?.actions),
     outputs: namesWithSchemas(
