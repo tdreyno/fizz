@@ -119,6 +119,19 @@ Use based on intent:
 - `respondToOutput(type, handler)`: observe and optionally dispatch follow-up internal actions
 - `connectOutputChannel(channelHandlers)`: bind nested channel/type payload handlers for command-style outputs
 
+`createRuntime(..., { outputDelivery: "after-drain" })` defers queued outputs
+until the queue is empty, in emission order; the default is `"inline"`.
+Before awaiting an async handler, leading outputs from completed branches are
+also delivered.
+Pending outputs from failed producing branches are withheld and reported with
+`output-withheld` monitor events. Detached async job outputs have no producing
+queue branch. Subscribers run in registration order and are not awaited.
+Synchronous throws and asynchronous rejections produce
+`output-subscriber-error` events without rejecting the producer or preventing
+other subscribers from running. Reentrant dispatches are processed after the
+current output batch. The queue awaits async handlers, not arbitrary background
+jobs; an async handler must not wait for an output from its own queue.
+
 All return unsubscribe callbacks.
 
 ## Channel Connector Guidance

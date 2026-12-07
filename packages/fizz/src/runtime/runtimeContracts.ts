@@ -121,6 +121,16 @@ export type RuntimeDebugEvent =
       type: "output-emitted"
     }
   | {
+      error: unknown
+      output: RuntimeAction
+      type: "output-subscriber-error"
+    }
+  | {
+      error: unknown
+      output: RuntimeAction
+      type: "output-withheld"
+    }
+  | {
       context: Context
       currentState: RuntimeState
       previousState: RuntimeState | undefined

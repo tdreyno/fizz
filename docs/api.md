@@ -502,6 +502,7 @@ Runtime creation options include:
 - `customLogger`
 - `monitor`
 - `queueFailurePolicy` (`"isolate-branch"` by default, or `"abort-drain"`)
+- `outputDelivery` (`"inline"` by default, or `"after-drain"`)
 - `maxItemsPerDrain` (default `10_000`) and `maxCausalDepth` (default `1_000`), positive safe integers
 - `asyncDriver`
 - `timerDriver`
@@ -509,6 +510,8 @@ Runtime creation options include:
 
 See [Queue failures](./architecture.md#queue-failures) for rejection,
 branch-isolation, and monitor event semantics.
+See [Output delivery](./output-actions.md#delivery-and-errors) for timing,
+subscriber errors, and deferred output failure semantics.
 See [Processing limits](./architecture.md#processing-limits) for limit errors
 and per-runtime configuration.
 

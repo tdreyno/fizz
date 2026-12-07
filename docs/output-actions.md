@@ -206,6 +206,39 @@ const Editing = state<{ document: string }>({
 
 All subscription methods return an unsubscribe function.
 
+### Delivery and errors
+
+Outputs are delivered inline by default. To observe state after the current
+queue has drained, opt in when creating the runtime:
+
+```ts
+const runtime = createRuntime(EditorMachine, Editing(initialData), {
+  outputDelivery: "after-drain",
+})
+```
+
+In this mode, outputs from queued commands are delivered in emission order
+after queued work completes. Before waiting for an asynchronous handler, the
+runtime also delivers any leading outputs whose branches have already finished.
+A later failure in the producing branch withholds
+its pending outputs and emits an `output-withheld` monitor event with the
+output and error. Independent successful branches retain their outputs.
+Already delivered outputs cannot be retracted. Outputs from detached async
+jobs have no producing queue branch and are delivered when the queue is idle.
+
+Subscribers run in registration order. A subscriber may dispatch another
+action; its queued work runs after the current batch of outputs, and any
+outputs it produces follow that batch. The runtime does not await subscriber
+promises. Synchronous throws and asynchronous rejections are reported as
+`output-subscriber-error` monitor events containing `output` and `error`;
+other subscribers still run and the producing `run()` does not fail.
+
+The queue awaits asynchronous action handlers, but not arbitrary background
+timers or jobs. Deferred outputs wait for the queue to become empty; therefore
+an asynchronous handler must not wait for an output from that same queue to be
+delivered. Use an internal action or move that dependency to a subscriber
+instead. Long-running asynchronous handlers can also delay later queued outputs.
+
 ### `onOutput(...)`
 
 ```ts
