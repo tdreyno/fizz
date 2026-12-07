@@ -4,10 +4,11 @@ import type { RuntimeQueueItem } from "./runtimeQueue.js"
 type MaybePromise<T> = T | Promise<T>
 
 type RuntimeQueueProcessorOptions<Command> = {
-  executeCommand: (item: Command) => MaybePromise<Command[]>
+  executeCommand: (item: RuntimeQueueItem<Command>) => MaybePromise<Command[]>
   onCommandCompleted: (command: Command, generatedCommands: Command[]) => void
   onCommandStarted: (command: Command, queueSize: number) => void
-  onQueueEmpty: () => void
+  onBeforeAwait: (item: RuntimeQueueItem<Command>) => void
+  onQueueEmpty: () => boolean
   onRuntimeError: (command: Command, error: unknown) => void
   onQueueFailure: (
     failed: RuntimeQueueItem<Command>,
@@ -43,9 +44,8 @@ export const processRuntimeQueueHead = async <Command>(
     const head = options.queue.shift()
 
     if (!head) {
-      options.onQueueEmpty()
-
-      return
+      if (options.onQueueEmpty()) return
+      continue
     }
 
     const { item, onComplete, onError } = head
@@ -81,7 +81,8 @@ export const processRuntimeQueueHead = async <Command>(
       }
       processed += 1
       options.onCommandStarted(item, options.queue.length)
-      const result = options.executeCommand(item)
+      const result = options.executeCommand(head)
+      if (isThenable(result)) options.onBeforeAwait(head)
       const commands = isThenable(result) ? await result : result
 
       options.onCommandCompleted(item, commands)

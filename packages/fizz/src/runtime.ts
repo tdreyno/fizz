@@ -139,6 +139,7 @@ export type RuntimeOptions = {
   monitor?: RuntimeMonitor
   maxCausalDepth?: number
   maxItemsPerDrain?: number
+  outputDelivery?: "inline" | "after-drain"
   queueFailurePolicy?: RuntimeQueueFailurePolicy
   timerDriver?: RuntimeTimerDriver
   strict?: boolean
@@ -273,6 +274,11 @@ export class Runtime<
   readonly #modules: RuntimeModuleSet
   readonly #monitors = new Set<RuntimeMonitor>()
   readonly #outputSubscribers = new Set<OutputSubscriber<OAM>>()
+  readonly #pendingOutputs: Array<{
+    output: ReturnType<OAM[keyof OAM]>
+    root: RuntimeQueueItem<RuntimeDebugCommand> | undefined
+  }> = []
+  #executingItem: RuntimeQueueItem<RuntimeDebugCommand> | undefined
   readonly #validActions: Set<string>
   readonly #contract: MachineContract | undefined
   readonly #contractSchemaValidator: ContractSchemaValidator | undefined
@@ -363,9 +369,17 @@ export class Runtime<
           })
         }
 
-        this.#outputSubscribers.forEach(sub => {
-          void sub(output)
-        })
+        if (options.outputDelivery === "after-drain") {
+          let root = this.#executingItem
+          while (root?.parent) root = root.parent
+          this.#pendingOutputs.push({ output, root })
+          if (!root && canQueueStartProcessing(this.#queueMachine)) {
+            this.#queueMachine = startQueueProcessing(this.#queueMachine)
+            void this.#processQueueHead()
+          }
+        } else {
+          this.#deliverOutput(output)
+        }
       },
       getContext: () => this.context,
       handleGoBack: () => this.#handleGoBack(),
@@ -379,10 +393,31 @@ export class Runtime<
     this.#queueRunnerOptions = {
       actionType: command =>
         command.kind === "action" ? command.action.type : undefined,
-      executeCommand: item => this.#executeCommand(item),
+      executeCommand: item => {
+        this.#executingItem = item
+        try {
+          return this.#executeCommand(item.item)
+        } finally {
+          this.#executingItem = undefined
+        }
+      },
       failurePolicy: options.queueFailurePolicy ?? "isolate-branch",
       maxCausalDepth: options.maxCausalDepth ?? 1000,
       maxItemsPerDrain: options.maxItemsPerDrain ?? 10000,
+      onBeforeAwait: item => {
+        const roots = new Set(
+          [item, ...this.#queue].map(queued => {
+            while (queued.parent) queued = queued.parent
+            return queued
+          }),
+        )
+        while (this.#pendingOutputs.length > 0) {
+          const entry = this.#pendingOutputs[0]!
+          if (entry.root && roots.has(entry.root)) break
+          this.#pendingOutputs.shift()
+          this.#deliverOutput(entry.output)
+        }
+      },
       onCommandCompleted: (command, generatedCommands) => {
         this.#detectTransition()
 
@@ -413,7 +448,11 @@ export class Runtime<
         }
       },
       onQueueEmpty: () => {
+        this.#flushOutputs()
+        if (this.#queue.length > 0 || this.#pendingOutputs.length > 0)
+          return false
         this.#queueMachine = stopQueueProcessing(this.#queueMachine)
+        return true
       },
       onRuntimeError: (command, error) => {
         if (this.#monitors.size > 0) {
@@ -428,6 +467,23 @@ export class Runtime<
         }
       },
       onQueueFailure: (failed, cause, dropped, retained) => {
+        const roots = new Set(
+          [failed, ...dropped].map(item => {
+            while (item.parent) item = item.parent
+            return item
+          }),
+        )
+        const withheld = this.#pendingOutputs.filter(
+          entry => entry.root !== undefined && roots.has(entry.root),
+        )
+        for (const entry of withheld) {
+          this.#pendingOutputs.splice(this.#pendingOutputs.indexOf(entry), 1)
+          this.#emitMonitor({
+            type: "output-withheld",
+            output: entry.output,
+            error: cause,
+          })
+        }
         if (this.#monitors.size === 0) return
         const info = (item: RuntimeQueueItem<RuntimeDebugCommand>) => ({
           command: item.item,
@@ -984,6 +1040,24 @@ export class Runtime<
     })
   }
 
+  #flushOutputs() {
+    const outputs = this.#pendingOutputs.splice(0)
+    outputs.forEach(({ output }) => this.#deliverOutput(output))
+  }
+
+  #deliverOutput(output: ReturnType<OAM[keyof OAM]>) {
+    const report = (error: unknown) =>
+      this.#emitMonitor({ type: "output-subscriber-error", output, error })
+    this.#outputSubscribers.forEach(subscriber => {
+      try {
+        const result = subscriber(output)
+        if (result !== undefined) void Promise.resolve(result).catch(report)
+      } catch (error) {
+        report(error)
+      }
+    })
+  }
+
   #validateCurrentState() {
     const runCurrentState = this.currentState()
 
@@ -1137,6 +1211,10 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
 
   if (options.maxItemsPerDrain !== undefined) {
     runtime.maxItemsPerDrain = options.maxItemsPerDrain
+  }
+
+  if (options.outputDelivery) {
+    runtime.outputDelivery = options.outputDelivery
   }
 
   if (options.queueFailurePolicy) {

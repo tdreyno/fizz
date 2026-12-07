@@ -302,6 +302,26 @@ const eventFormatters = {
     ],
     level: "log",
   }),
+  "output-subscriber-error": (
+    event: RuntimeDebugEventByType<"output-subscriber-error">,
+    prefix: string,
+  ): RuntimeDebugConsoleEntry => ({
+    args: [
+      withPrefix(prefix, `Output subscriber failed ${event.output.type}`),
+      event.error,
+    ],
+    level: "error",
+  }),
+  "output-withheld": (
+    event: RuntimeDebugEventByType<"output-withheld">,
+    prefix: string,
+  ): RuntimeDebugConsoleEntry => ({
+    args: [
+      withPrefix(prefix, `Output withheld ${event.output.type}`),
+      event.error,
+    ],
+    level: "warn",
+  }),
   "output-emitted": (
     event: RuntimeDebugEventByType<"output-emitted">,
     prefix: string,
