@@ -76,6 +76,11 @@ JSON helpers with shape + version validation. Options: `replacer`/`space` for se
 - **States must be named**: restore looks up `machine.states` by name; auto-generated `AnonymousState` names are not stable across processes. Always pass `{ name: "..." }` to `state(...)`.
 - **Nested restore requires a `states` lookup**: pass `states: { ChildA, ChildB }` in the `stateWithNested(...)` options object; otherwise restoring a snapshot with a `nested` entry throws `SnapshotRestoreError`.
 - **Parallel machines need no configuration**: branches are full machine definitions, so branch restore works by name automatically.
+- **Keyed compositions use their own snapshot**: `composition.snapshot()` and
+  `restoreComposition(options, snapshot)` preserve ordered keys and child
+  snapshots. Supply the original code-authored machine definitions and
+  connections again; no runtime or callback is serialized. All child entries
+  run before outputs emitted during restore are routed.
 - **Nested/parallel restore happens during `enter()`**: do not pass `runLifecycle: false` for machines with nested or parallel states.
 - **Storage is the caller's job**: persist via `runtime.onContextChange(...)` + `serializeSnapshot(getSnapshot(runtime))`; no built-in adapters.
 
