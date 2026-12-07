@@ -309,6 +309,10 @@ const eventFormatters = {
     args: [withPrefix(prefix, `Output ${event.output.type}`), event.output],
     level: "log",
   }),
+  "processing-limit": (event, prefix: string): RuntimeDebugConsoleEntry => ({
+    args: [withPrefix(prefix, "Processing limit exceeded"), event.error],
+    level: "error",
+  }),
   "resource-registered": (
     event: RuntimeDebugEventByType<"resource-registered">,
     prefix: string,

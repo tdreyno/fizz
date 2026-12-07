@@ -7,7 +7,11 @@ import type { Context } from "./context.js"
 import { createInitialContext } from "./context.js"
 import type { MachineDefinition } from "./createMachine.js"
 import type { Effect } from "./effect.js"
-import { MissingCurrentState, UnknownStateReturnType } from "./errors.js"
+import {
+  MissingCurrentState,
+  ProcessingLimitError,
+  UnknownStateReturnType,
+} from "./errors.js"
 import {
   hasGeneratedIdentity,
   isStrictMode,
@@ -133,6 +137,8 @@ export type RuntimeOptions = {
   contractViolation?: ContractViolationPolicy
   debugLabel?: string
   monitor?: RuntimeMonitor
+  maxCausalDepth?: number
+  maxItemsPerDrain?: number
   queueFailurePolicy?: RuntimeQueueFailurePolicy
   timerDriver?: RuntimeTimerDriver
   strict?: boolean
@@ -284,6 +290,14 @@ export class Runtime<
     public outputActions: OAM = {} as OAM,
     options: RuntimeOptions = {},
   ) {
+    for (const [name, value] of [
+      ["maxCausalDepth", options.maxCausalDepth],
+      ["maxItemsPerDrain", options.maxItemsPerDrain],
+    ] as const) {
+      if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
+        throw new RangeError(`${name} must be a positive safe integer`)
+      }
+    }
     this.strict = options.strict === true || isStrictMode()
     this.machineId = options.machineId
     this.machineVersion = options.machineVersion
@@ -363,8 +377,12 @@ export class Runtime<
     this.#effectHandlers = this.#modules.effectHandlers
 
     this.#queueRunnerOptions = {
+      actionType: command =>
+        command.kind === "action" ? command.action.type : undefined,
       executeCommand: item => this.#executeCommand(item),
       failurePolicy: options.queueFailurePolicy ?? "isolate-branch",
+      maxCausalDepth: options.maxCausalDepth ?? 1000,
+      maxItemsPerDrain: options.maxItemsPerDrain ?? 10000,
       onCommandCompleted: (command, generatedCommands) => {
         this.#detectTransition()
 
@@ -399,6 +417,9 @@ export class Runtime<
       },
       onRuntimeError: (command, error) => {
         if (this.#monitors.size > 0) {
+          if (error instanceof ProcessingLimitError) {
+            this.#emitMonitor({ error, type: "processing-limit" })
+          }
           this.#emitMonitor({
             command,
             error,
@@ -1108,6 +1129,14 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
 
   if (options.monitor) {
     runtime.monitor = options.monitor
+  }
+
+  if (options.maxCausalDepth !== undefined) {
+    runtime.maxCausalDepth = options.maxCausalDepth
+  }
+
+  if (options.maxItemsPerDrain !== undefined) {
+    runtime.maxItemsPerDrain = options.maxItemsPerDrain
   }
 
   if (options.queueFailurePolicy) {

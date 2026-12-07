@@ -35,6 +35,16 @@ Monitors receive `runtime-error`, `queue-failure` with
 `command`; the cause chain is ordered from root to failed command. Under
 `"abort-drain"`, dropped items can include independent dispatches.
 
+`maxItemsPerDrain` (default 10,000) and `maxCausalDepth` (default 1,000,
+counting the root command) are positive safe integers configured per runtime.
+The next command beyond a limit fails without executing. The exported
+`ProcessingLimitError` contains `limitType` (`"items-per-drain"` or
+`"causal-depth"`), `limit`, and `actionSequence` (up to the last 100 action
+types, including the blocked action if applicable). A `processing-limit`
+monitor event carries the error. Depth failures follow the queue failure policy;
+drain exhaustion rejects all remaining work in that drain. The next drain has a
+fresh budget. Raise both options as needed for legitimate long chains.
+
 ## Machine identities and strict mode
 
 `createMachine({ id?: string, version?: number, strict?: boolean, ... })`

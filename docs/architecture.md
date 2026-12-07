@@ -336,6 +336,29 @@ root dispatch to the failed command. If independent work remains, a
 `queue-work-retained` event lists it in `items`. With `"abort-drain"`, `dropped`
 also includes independent queued dispatches.
 
+### Processing limits
+
+The runtime stops runaway work with two per-runtime options:
+`maxItemsPerDrain` (default 10,000 queue commands) and `maxCausalDepth`
+(default 1,000 queue commands from the root, including the root). Both must be
+positive safe integers. Raise them when a legitimate chain needs more work:
+
+```typescript
+const runtime = createRuntime(machine, Initial(), {
+  maxItemsPerDrain: 50_000,
+  maxCausalDepth: 5_000,
+})
+```
+
+The next command beyond a limit is not executed. The rejected dispatch receives
+`ProcessingLimitError` with `limitType`, `limit`, and `actionSequence`: up to
+the last 100 action types, including the blocked action when applicable. The
+sequence is diagnostic, not necessarily a detected cycle. A `processing-limit`
+monitor event carries the same error, alongside the normal failure events.
+Causal-depth failures follow `queueFailurePolicy`. A drain-wide limit rejects
+all work remaining in that drain, regardless of the policy; a later `run()`
+starts with a fresh budget. Already applied work is not rolled back.
+
 ## Related Docs
 
 - [Getting Started](./getting-started.md)

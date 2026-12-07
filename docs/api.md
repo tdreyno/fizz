@@ -502,12 +502,15 @@ Runtime creation options include:
 - `customLogger`
 - `monitor`
 - `queueFailurePolicy` (`"isolate-branch"` by default, or `"abort-drain"`)
+- `maxItemsPerDrain` (default `10_000`) and `maxCausalDepth` (default `1_000`), positive safe integers
 - `asyncDriver`
 - `timerDriver`
 - `browserDriver`
 
 See [Queue failures](./architecture.md#queue-failures) for rejection,
 branch-isolation, and monitor event semantics.
+See [Processing limits](./architecture.md#processing-limits) for limit errors
+and per-runtime configuration.
 
 Use `browserDriver` when your machine returns browser-oriented built-in effects such as `confirm(...)`, `prompt(...)`, `alert(...)`, `copyToClipboard(...)`, or navigation helpers.
 
