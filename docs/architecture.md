@@ -336,6 +336,23 @@ root dispatch to the failed command. If independent work remains, a
 `queue-work-retained` event lists it in `items`. With `"abort-drain"`, `dropped`
 also includes independent queued dispatches.
 
+### Unhandled actions
+
+`createRuntime(machine, initialState, { unhandledAction })` controls actions
+that have no handler in the active state: `"ignore"` (the default), `"warn"`
+(using `console.warn`), or `"throw"` (rejecting the dispatch). Monitors receive
+`action-unhandled` with the action and active state under every policy. A
+thrown error follows the normal queue failure policy.
+
+Matching uses the active state's handler keys, not the machine's declared
+actions or `runtime.canHandle`. A handler that returns nothing, or a guarded
+handler whose guard does not match, still counts as handled. `BeforeEnter`,
+`Enter`, and `Exit` are exempt, as are internal wrapped-handler timer events
+when their timer ID matches. Other scheduled actions are ordinary inputs. A
+custom `stateWrapper` executor has no handler map to inspect and is treated as
+handled. Nested forwarding counts as a parent handler; the child runtime uses
+its own policy.
+
 ### Processing limits
 
 The runtime stops runaway work with two per-runtime options:

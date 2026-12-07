@@ -503,6 +503,7 @@ Runtime creation options include:
 - `monitor`
 - `queueFailurePolicy` (`"isolate-branch"` by default, or `"abort-drain"`)
 - `outputDelivery` (`"inline"` by default, or `"after-drain"`)
+- `unhandledAction` (`"ignore"` by default, or `"warn"` / `"throw"`)
 - `maxItemsPerDrain` (default `10_000`) and `maxCausalDepth` (default `1_000`), positive safe integers
 - `asyncDriver`
 - `timerDriver`
@@ -514,6 +515,8 @@ See [Output delivery](./output-actions.md#delivery-and-errors) for timing,
 subscriber errors, and deferred output failure semantics.
 See [Processing limits](./architecture.md#processing-limits) for limit errors
 and per-runtime configuration.
+See [Unhandled actions](./architecture.md#unhandled-actions) for matching,
+lifecycle boundaries, and monitor events.
 
 Use `browserDriver` when your machine returns browser-oriented built-in effects such as `confirm(...)`, `prompt(...)`, `alert(...)`, `copyToClipboard(...)`, or navigation helpers.
 

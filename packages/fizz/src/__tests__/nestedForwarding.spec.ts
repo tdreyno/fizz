@@ -55,6 +55,60 @@ const boot = async (
 }
 
 describe("stateWithNested forwarding options", () => {
+  test("rejects forwarded keys that do not match the creator type without calling the creator", () => {
+    const creator = Object.assign(
+      jest.fn((payload: { by: number }) => inc(payload)),
+      {
+        type: "Inc",
+      },
+    )
+    expect(() =>
+      stateWithNested<Inc, { Wrong: typeof creator }, ParentData>(
+        {},
+        () => Counting({ count: 0 }),
+        { Wrong: creator },
+        { name: "Connected" },
+      ),
+    ).toThrow(/Wrong.*Inc/)
+    expect(creator).not.toHaveBeenCalled()
+  })
+
+  test("does not validate actions excluded from forwarding", () => {
+    expect(() =>
+      stateWithNested<Inc, { Wrong: typeof inc }, ParentData>(
+        {},
+        () => Counting({ count: 0 }),
+        { Wrong: inc },
+        { forward: "none" },
+      ),
+    ).not.toThrow()
+  })
+
+  test("requires inspectable metadata for forwarded creators", () => {
+    const creator = jest.fn((payload: { by: number }) => inc(payload))
+    expect(() =>
+      stateWithNested<Inc, { Inc: typeof creator }, ParentData>(
+        {},
+        () => Counting({ count: 0 }),
+        { Inc: creator },
+      ),
+    ).toThrow(/Inc.*metadata/)
+    expect(creator).not.toHaveBeenCalled()
+  })
+
+  test("accepts custom string coercion without invoking the creator", () => {
+    const creator = jest.fn((payload: { by: number }) => inc(payload))
+    Object.defineProperty(creator, Symbol.toPrimitive, { value: () => "Inc" })
+    expect(() =>
+      stateWithNested<Inc, { Inc: typeof creator }, ParentData>(
+        {},
+        () => Counting({ count: 0 }),
+        { Inc: creator },
+      ),
+    ).not.toThrow()
+    expect(creator).not.toHaveBeenCalled()
+  })
+
   test("forwards all nested actions by default", async () => {
     const Connected = stateWithNested<Inc | Reset, NAM, ParentData>(
       {},

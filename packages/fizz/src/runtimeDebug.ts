@@ -112,6 +112,16 @@ const eventFormatters = {
     ],
     level: "log",
   }),
+  "action-unhandled": (
+    event: RuntimeDebugEventByType<"action-unhandled">,
+    prefix: string,
+  ): RuntimeDebugConsoleEntry => ({
+    args: [
+      withPrefix(prefix, `Unhandled action ${event.action.type}`),
+      { payload: event.action.payload, state: event.state.name },
+    ],
+    level: "log",
+  }),
   "async-cancelled": (
     event: RuntimeDebugEventByType<"async-cancelled">,
     prefix: string,

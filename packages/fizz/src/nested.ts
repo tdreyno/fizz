@@ -192,6 +192,24 @@ export const stateWithNested = <
       }
 
       const typedAction = action as NAM[typeof typedKey]
+      const type = (typedAction as { type?: unknown }).type
+      const actionType =
+        typeof type === "string"
+          ? type
+          : Symbol.toPrimitive in typedAction ||
+              Object.prototype.hasOwnProperty.call(typedAction, "toString")
+            ? String(typedAction)
+            : undefined
+      if (actionType === undefined) {
+        throw new Error(
+          `Nested forwarding key "${key}" requires action creator type metadata`,
+        )
+      }
+      if (key !== actionType) {
+        throw new Error(
+          `Nested forwarding key "${key}" does not match action type "${actionType}"`,
+        )
+      }
       const mapPayload = options?.mapPayload?.[typedKey]
 
       acc[typedKey] = (async (data, payload, { update }) => {

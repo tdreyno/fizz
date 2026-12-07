@@ -64,6 +64,12 @@ Passing a bare `StateTransition` (as in the form example above) continues to wor
 
 By default every action creator in the third argument is forwarded to the child runtime. The optional fourth argument accepts forwarding controls alongside `name`:
 
+Each forwarded map key must equal its creator's action type (for example,
+`{ SetName: setName }` when `setName.type` is `"SetName"`). Fizz checks
+this when the parent state is defined, using creator type metadata or string
+coercion without calling the creator. Excluded keys are not checked. Custom
+creators must expose a string `type` or custom string coercion.
+
 ```typescript
 const Connected = stateWithNested(
   {},
