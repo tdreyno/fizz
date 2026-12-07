@@ -40,6 +40,7 @@ import {
   startInterval as startIntervalEffect,
   startTimer as startTimerEffect,
 } from "./effect.js"
+import { markGeneratedIdentity } from "./identity.js"
 import type { Runtime } from "./runtime.js"
 import type { WrappedHandlerMachine } from "./runtime/wrappedHandlerMachine.js"
 import {
@@ -1001,6 +1002,7 @@ export const stateWrapper = <
     },
     runtime?: InternalRuntime,
   ) => HandlerReturn<Data>,
+  generated = false,
 ): BoundStateFn<Name, A, Data> => {
   const fn = (data: Data) => {
     const transition: StateTransition<Name, A, Data> = {
@@ -1067,7 +1069,7 @@ export const stateWrapper = <
       isNamed: (testName: string): boolean => testName === name,
     }
 
-    return transition
+    return generated ? markGeneratedIdentity(transition) : transition
   }
 
   Object.defineProperty(fn, "name", { value: name })
@@ -1193,8 +1195,8 @@ export const state = <
   string,
   WithScheduledActions<Actions, TimeoutId, IntervalId, AsyncId>,
   Data
-> =>
-  stateWrapper<
+> => {
+  const result = stateWrapper<
     string,
     WithScheduledActions<Actions, TimeoutId, IntervalId, AsyncId>,
     Data,
@@ -1203,7 +1205,16 @@ export const state = <
     AsyncId,
     Resources,
     Clients
-  >(options?.name ?? `AnonymousState${counter++}`, matchAction(handlers))
+  >(
+    options?.name ?? `AnonymousState${counter++}`,
+    matchAction(handlers),
+    !options?.name,
+  )
+  if (!options?.name) {
+    markGeneratedIdentity(result)
+  }
+  return result
+}
 
 type AnyStateTransition = StateTransition<string, any, any>
 type MatcherStateKey = BoundStateFn<any, any, any>

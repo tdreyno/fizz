@@ -19,6 +19,21 @@ The main Fizz package exports its public surface from `packages/fizz/src/index.t
 
 When answering API questions, prefer the exported surface over internal implementation details.
 
+## Machine identities and strict mode
+
+`createMachine({ id?: string, version?: number, strict?: boolean, ... })`
+can identify a machine and its persisted schema. `getSnapshot` records `id`
+and `version` as `machineId` and `machineVersion`; restore rejects mismatches.
+These are separate from the snapshot format version.
+
+`strict: true` requires explicit action/output types, state names, timer and
+interval IDs, and async IDs. Declared identities are checked on machine or
+runtime creation; dynamic actions, transitions, outputs and effects are checked
+when run. Nested runtimes inherit strict mode; parallel branches use their own
+settings. `setStrictMode(true)` enables the default globally for subsequent
+machines and runtimes; `setStrictMode(false)` disables that default. Generated
+identities and legacy snapshots remain supported when strict mode is off.
+
 ## Machine contracts
 
 `createMachine` accepts optional `contract` metadata: `input`, `actions`,

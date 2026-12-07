@@ -4,6 +4,9 @@ Use this reference when the task involves promise-backed work, JSON requests, ti
 
 For machine-scoped service dependency patterns, use `references/data-clients.md`.
 
+In strict mode, give every async job an explicit `asyncId` and every timer or
+interval an explicit ID; generated or empty IDs are rejected when scheduled.
+
 ## Prefer Fizz Helpers Over Ad-Hoc Control Flow
 
 Fizz already exposes the lifecycle primitives needed for async and scheduled work. Prefer those helpers over manually wiring `setTimeout`, `setInterval`, or fetch bookkeeping in components.

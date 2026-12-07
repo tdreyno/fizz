@@ -1,3 +1,4 @@
+import { markGeneratedIdentity } from "./identity.js"
 import type { Runtime } from "./runtime.js"
 
 export class Action<T extends string, P> {
@@ -89,8 +90,12 @@ const attachActionCreatorKey = <T extends string>(
 
 const createNamedAction = <T extends string, P = undefined>(
   type: T,
+  generated = false,
 ): NamedActionCreator<T, P> => {
-  const fn = (payload?: P) => createActionValue(type, payload as P)
+  const fn = (payload?: P) => {
+    const value = createActionValue(type, payload as P)
+    return generated ? markGeneratedIdentity(value) : value
+  }
 
   fn.is = (action: Action<string, unknown>): action is Action<T, P> =>
     action.type === type
@@ -98,13 +103,18 @@ const createNamedAction = <T extends string, P = undefined>(
   fn.type = type
   attachActionCreatorKey(fn as never, type)
 
-  return fn as unknown as NamedActionCreator<T, P>
+  return (generated
+    ? markGeneratedIdentity(fn)
+    : fn) as unknown as NamedActionCreator<T, P>
 }
 
-const createActionBuilder = <T extends string>(type: T): ActionBuilder<T> => {
-  const fn = createNamedAction(type) as ActionBuilder<T>
+const createActionBuilder = <T extends string>(
+  type: T,
+  generated = false,
+): ActionBuilder<T> => {
+  const fn = createNamedAction(type, generated) as ActionBuilder<T>
 
-  fn.withPayload = <P>() => createNamedAction<T, P>(type)
+  fn.withPayload = <P>() => createNamedAction<T, P>(type, generated)
 
   return fn
 }
@@ -117,7 +127,7 @@ export function action<T extends string, P>(
   payload?: P,
 ): ActionBuilder<T> | Action<T, P> | ActionBuilder<string> {
   if (arguments.length === 0) {
-    return createActionBuilder(createGeneratedActionType())
+    return createActionBuilder(createGeneratedActionType(), true)
   }
 
   if (arguments.length === 1) {

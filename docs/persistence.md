@@ -24,6 +24,8 @@ storage ──▶ parseSnapshot ──▶ restoreRuntime(machine, snapshot)
 ```ts
 interface RuntimeSnapshot {
   version: 1
+  machineId?: string
+  machineVersion?: number
   machineName?: string
   history: StateSnapshot[] // newest first; history[0] is the current state
 }
@@ -38,6 +40,8 @@ interface StateSnapshot {
 ```
 
 Because restore looks up states by name, persistence effectively requires **named states**: pass `{ name: "..." }` to `state(...)` (auto-generated `AnonymousState` names are not stable across processes).
+
+Set `id` and `version` on `createMachine(...)` to identify a machine and its persisted schema. These optional values are recorded as `machineId` and `machineVersion`; restore rejects a mismatch, including when a value exists on only one side. Snapshots and machines without either field remain compatible with the legacy behavior. Parallel branches carry and validate their own identities.
 
 ## Worked example: save on change, restore on boot
 
@@ -70,8 +74,10 @@ const Shopping = state<Enter | AddItem, { items: string[] }>(
 
 const CartMachine = createMachine({
   actions: { addItem },
+  id: "cart",
   initialState: Shopping({ items: [] }),
   states: { Shopping },
+  version: 1,
 })
 
 const STORAGE_KEY = "cart-snapshot"
@@ -123,7 +129,7 @@ const runtime = await restoreRuntime(CartMachine, snapshot, {
 })
 ```
 
-If the snapshot references a state name the machine doesn't know, or the version doesn't match, restore throws `SnapshotRestoreError`.
+If the snapshot references a state name the machine doesn't know, or the snapshot format version, machine ID, or machine version doesn't match, restore throws `SnapshotRestoreError`.
 
 ## Nested machines
 

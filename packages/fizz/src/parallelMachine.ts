@@ -7,6 +7,7 @@ import type { Runtime } from "./runtime.js"
 import { createRuntime, createRuntimeFromHistory } from "./runtime.js"
 import type { RuntimeSnapshot } from "./snapshot.js"
 import {
+  assertSnapshotMachine,
   consumeRestoreParallelSnapshots,
   rebuildSnapshotHistory,
 } from "./snapshot.js"
@@ -117,6 +118,10 @@ const createParallelRuntimes = async (
   const entries = await Promise.all(
     Object.entries(branches).map(async ([key, machine]) => {
       const snapshot = snapshots?.[key]
+
+      if (snapshot) {
+        assertSnapshotMachine(machine, snapshot)
+      }
 
       const runtime = snapshot
         ? createRuntimeFromHistory(
