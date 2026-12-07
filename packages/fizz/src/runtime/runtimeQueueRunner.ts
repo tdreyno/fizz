@@ -1,3 +1,4 @@
+import { ProcessingLimitError } from "../errors.js"
 import type { RuntimeQueueItem } from "./runtimeQueue.js"
 
 type MaybePromise<T> = T | Promise<T>
@@ -15,6 +16,9 @@ type RuntimeQueueProcessorOptions<Command> = {
     retained: RuntimeQueueItem<Command>[],
   ) => void
   failurePolicy: "isolate-branch" | "abort-drain"
+  maxItemsPerDrain: number
+  maxCausalDepth: number
+  actionType: (command: Command) => string | undefined
   queue: RuntimeQueueItem<Command>[]
   toQueueItems: (
     commands: Command[],
@@ -33,6 +37,8 @@ const isThenable = <T>(value: MaybePromise<T>): value is Promise<T> =>
 export const processRuntimeQueueHead = async <Command>(
   options: RuntimeQueueProcessorOptions<Command>,
 ): Promise<void> => {
+  let processed = 0
+  const recentActions: string[] = []
   while (true) {
     const head = options.queue.shift()
 
@@ -43,8 +49,37 @@ export const processRuntimeQueueHead = async <Command>(
     }
 
     const { item, onComplete, onError } = head
+    let drainLimitExceeded = false
 
     try {
+      const actionType = options.actionType(item)
+      if (actionType !== undefined) {
+        recentActions.push(actionType)
+        if (recentActions.length > 100) recentActions.shift()
+      }
+      if (processed >= options.maxItemsPerDrain) {
+        drainLimitExceeded = true
+        throw new ProcessingLimitError(
+          "items-per-drain",
+          options.maxItemsPerDrain,
+          [...recentActions],
+        )
+      }
+      if (head.depth > options.maxCausalDepth) {
+        const actionSequence: string[] = []
+        let current: RuntimeQueueItem<Command> | undefined = head
+        while (current && actionSequence.length < 100) {
+          const type = options.actionType(current.item)
+          if (type !== undefined) actionSequence.push(type)
+          current = current.parent
+        }
+        throw new ProcessingLimitError(
+          "causal-depth",
+          options.maxCausalDepth,
+          actionSequence.reverse(),
+        )
+      }
+      processed += 1
       options.onCommandStarted(item, options.queue.length)
       const result = options.executeCommand(item)
       const commands = isThenable(result) ? await result : result
@@ -70,7 +105,11 @@ export const processRuntimeQueueHead = async <Command>(
         while (ancestor.parent) {
           ancestor = ancestor.parent
         }
-        if (options.failurePolicy === "abort-drain" || ancestor === root) {
+        if (
+          options.failurePolicy === "abort-drain" ||
+          drainLimitExceeded ||
+          ancestor === root
+        ) {
           dropped.push(queued)
         } else {
           retained.push(queued)

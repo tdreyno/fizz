@@ -1,6 +1,7 @@
 import type { Action } from "../action.js"
 import type { Context } from "../context.js"
 import type { Effect } from "../effect.js"
+import type { ProcessingLimitError } from "../errors.js"
 import type { StateTransition } from "../state.js"
 
 export type RuntimeAction = Action<string, unknown>
@@ -129,6 +130,10 @@ export type RuntimeDebugEvent =
       command: RuntimeDebugCommand
       error: unknown
       type: "runtime-error"
+    }
+  | {
+      error: ProcessingLimitError
+      type: "processing-limit"
     }
   | {
       failure: RuntimeQueueFailure

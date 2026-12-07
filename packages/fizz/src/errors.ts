@@ -39,6 +39,19 @@ export class MissingCurrentState extends Error {}
 
 export class SnapshotRestoreError extends Error {}
 
+export class ProcessingLimitError extends Error {
+  constructor(
+    public readonly limitType: "items-per-drain" | "causal-depth",
+    public readonly limit: number,
+    public readonly actionSequence: string[],
+  ) {
+    super(
+      `Processing limit ${limitType} (${limit}) exceeded. Actions: ${actionSequence.join(" -> ")}`,
+    )
+    this.name = "ProcessingLimitError"
+  }
+}
+
 export class UnknownStateReturnType<
   T extends { toString(): string },
 > extends Error {

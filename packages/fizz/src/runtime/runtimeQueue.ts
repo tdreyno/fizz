@@ -4,6 +4,7 @@ export type RuntimeQueueItem<Command> = {
   id: number
   item: Command
   parent: RuntimeQueueItem<Command> | undefined
+  depth: number
   onComplete: () => void
   onError: (e: unknown) => void
 }
@@ -19,6 +20,7 @@ export const createQueueItem = <Command>(
   id: ++nextQueueItemId,
   item,
   parent,
+  depth: (parent?.depth ?? 0) + 1,
   onComplete,
   onError,
 })
