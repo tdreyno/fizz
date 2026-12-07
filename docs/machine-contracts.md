@@ -55,8 +55,11 @@ const runtime = createRuntime(machine, Editing({ value: "" }), {
 objects or JSON Schema-compatible objects. Action and output keys are action
 **types**, not necessarily the property names in the action maps. State keys
 are state names (or keys in `states`). Selector keys are selector names.
-Input, selector, and state schemas are descriptive metadata; payload validation
-applies to actions and outputs.
+Selector and state schemas are descriptive metadata. Input metadata validates
+the complete effective input object when a machine declares inputs: at runtime
+creation, on external updates, and before a change request is emitted. A
+machine without input declarations retains the previous descriptive-only input
+contract behavior. Action and output payloads are validated as before.
 
 `describeMachine` returns names and their schemas, the initial state name when
 available, and declared transitions. Action/output names come from creator

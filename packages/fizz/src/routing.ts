@@ -1,3 +1,4 @@
+import type { InputReader } from "./inputs.js"
 import type { HandlerReturn } from "./state.js"
 
 /**
@@ -37,7 +38,7 @@ export interface RouteBranchOptions {
  * flags the unconditional default branch.
  */
 export interface RouteBranch<Data = unknown, Payload = unknown> {
-  predicate?: (data: Data, payload: Payload) => boolean
+  predicate?: (data: Data, payload: Payload, utils?: InputReader) => boolean
   id: string
   label: string
   index: number
@@ -115,15 +116,19 @@ export class RouteUnmatchedError extends Error {
  * Each chained call returns a new builder; builders are immutable.
  */
 export interface RouteBuilder<Data, Payload = undefined> {
-  (data: Data, payload: Payload, utils?: unknown): HandlerReturn<Data>
+  (data: Data, payload: Payload, utils?: InputReader): HandlerReturn<Data>
 
   when<Narrowed extends Data>(
-    predicate: (data: Data, payload: Payload) => data is Narrowed,
+    predicate: (
+      data: Data,
+      payload: Payload,
+      utils?: InputReader,
+    ) => data is Narrowed,
     target: RouteTarget<Narrowed, Data, Payload>,
     options?: RouteBranchOptions,
   ): RouteBuilder<Data, Payload>
   when(
-    predicate: (data: Data, payload: Payload) => boolean,
+    predicate: (data: Data, payload: Payload, utils?: InputReader) => boolean,
     target: RouteTarget<Data, Data, Payload>,
     options?: RouteBranchOptions,
   ): RouteBuilder<Data, Payload>
@@ -143,7 +148,7 @@ type LooseTarget<Data, Payload> = (
 ) => HandlerReturn<Data>
 
 interface InternalBranch<Data, Payload> {
-  predicate?: (data: Data, payload: Payload) => boolean
+  predicate?: (data: Data, payload: Payload, utils?: InputReader) => boolean
   target: LooseTarget<Data, Payload>
   id: string
   label: string
@@ -151,9 +156,9 @@ interface InternalBranch<Data, Payload> {
 }
 
 interface RouteBuilderMutable<Data, Payload> {
-  (data: Data, payload: Payload, utils?: unknown): HandlerReturn<Data>
+  (data: Data, payload: Payload, utils?: InputReader): HandlerReturn<Data>
   when: (
-    predicate: (data: Data, payload: Payload) => boolean,
+    predicate: (data: Data, payload: Payload, utils?: InputReader) => boolean,
     target: LooseTarget<Data, Payload>,
     options?: RouteBranchOptions,
   ) => RouteBuilder<Data, Payload>
@@ -221,10 +226,13 @@ const createRouteBuilder = <Data, Payload>(
   const handler = (
     data: Data,
     payload: Payload,
-    utils?: unknown,
+    utils?: InputReader,
   ): HandlerReturn<Data> => {
     for (const branch of branches) {
-      if (branch.otherwise || (branch.predicate?.(data, payload) ?? false)) {
+      if (
+        branch.otherwise ||
+        (branch.predicate?.(data, payload, utils) ?? false)
+      ) {
         return branch.target(data, payload, utils)
       }
     }
@@ -314,7 +322,7 @@ const createRouteBuilder = <Data, Payload>(
  * ```
  *
  * `Data` and `Payload` are supplied explicitly; predicates receive
- * `(data, payload)` and must be synchronous and pure.
+ * `(data, payload, utils)` and must be synchronous and pure.
  *
  * By default an unmatched route is a silent no-op. Pass `{ strict: true }`
  * (which defaults to throwing a {@link RouteUnmatchedError}) or an explicit

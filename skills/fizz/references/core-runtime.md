@@ -84,10 +84,33 @@ targets from handlers; an omitted `transitions` field means unknown.
 declared action and output payloads. Policies are `"warn"`, `"error"`, and
 `"ignore"`; the default is warn outside production and ignore in production.
 Standard Schema validation must be synchronous; JSON Schema validation requires
-a synchronous adapter returning issue objects. Input, selector, and state
-schemas are descriptive only. `fizz visualize --runtime <compiled-module>`
+a synchronous adapter returning issue objects. With declared inputs, the input
+schema validates the complete effective values at creation, external updates,
+and requested changes. Without declarations it remains descriptive. Selector
+and state schemas are descriptive only. `fizz visualize --runtime <compiled-module>`
 executes a trusted default-exported module and renders its declared transitions;
 otherwise visualization falls back to static source analysis.
+
+## Inputs
+
+Declare typed tokens with `defineInput(name, defaultValue)` and list them in
+`createMachine({ inputs: [token], ... })`. Handlers use `getInput(token)` and
+return `requestInputChange(token, value)`; selectors use
+`context.getInput(token)`. `runtime.onInputChange(token, listener)` subscribes
+to requests. An input present in `createRuntime(..., { inputs })` is controlled:
+requests notify but do not alter its effective value. Absent inputs are
+uncontrolled and requests update their values. Presence, not truthiness,
+determines control. `runtime.setInputs(partial)` adds or updates controlled
+values; `setInput(token, value)` is the typed single-input variant.
+`replaceInputs(values)` replaces the controlled set and releasing a key
+restores its last uncontrolled value. Input updates notify context/selector
+subscribers without an action. Reads and requests must use the exact declared
+token, not a second token with the same name. `subscribeGuard(context => boolean, listener,
+{ emitInitial? })` re-evaluates a pure guard on context updates and notifies on
+result changes. Route predicates get optional input-reader
+`utils` as their third argument; fluent guards receive it second. Guards execute
+on their next action, not automatically on input updates. Runtime snapshots do
+not include input values.
 
 ## Mental Model
 
@@ -199,7 +222,7 @@ Prefer these helpers when they make branching clearer than ad-hoc conditionals.
 
 `route<Data, Payload>(options?)` builds an ordered-guard handler whose value is itself a state handler `(data, payload, utils) => HandlerReturn<Data>`. Use it in an `Enter` slot for a transient/eventless transition, or in any action slot for a guarded transition on an event.
 
-- `.when(predicate, target, options?)`: `predicate` is a synchronous, pure `(data, payload) => boolean` (or a TS type guard `(data, payload) => data is Narrowed` that narrows `target`'s `data` locally). `target` receives `(data, payload, utils)` and may return a transition, effect/action array, bare data (implicit update), or a promise. A bare `BoundStateFn` is accepted directly and called with the current data. Branch `options?` is `{ id?, label? }`.
+- `.when(predicate, target, options?)`: `predicate` is a synchronous, pure `(data, payload, utils?) => boolean` (or a TS type guard that narrows `target`'s `data` locally). `utils?.getInput(token)` reads declared inputs. `target` receives `(data, payload, utils)` and may return a transition, effect/action array, bare data (implicit update), or a promise. A bare `BoundStateFn` is accepted directly and called with the current data. Branch `options?` is `{ id?, label? }`.
 - `.otherwise(target, options?)`: optional final unconditional branch.
 - Branches evaluate top to bottom, first match wins (short-circuit). No match and no `otherwise` returns `undefined` (stay put) by default; an empty `route()` always stays.
 - Strict/unmatched handling via `route(options)`: `RouteOptions<Data, Payload>` is `{ strict?, onUnmatched? }`. `onUnmatched: RouteUnmatchedBehavior` is `"throw"` (throws `RouteUnmatchedError`), `"warn"` (`console.warn`, returns `undefined`), or `(context: RouteUnmatchedContext) => void`. `strict: true` ⇒ `onUnmatched: "throw"`; explicit `onUnmatched` wins. A matching `otherwise()` short-circuits before unmatched behavior. `RouteUnmatchedContext<Data, Payload>` is `{ data, payload, branches }`; `RouteUnmatchedError.context` exposes it.

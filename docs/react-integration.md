@@ -61,6 +61,62 @@ useMachine(machine, initialState, ...)
 returns { currentState, states, context, actions, runtime }
 ```
 
+## Inputs from props
+
+Declare inputs on the machine as shown in [Architecture](./architecture.md#controlled-and-uncontrolled-inputs), then supply controlled values through `options.inputs`:
+
+```typescript
+import { useEffect } from "react"
+import { action, createMachine, defineInput, selectWhen, state } from "@tdreyno/fizz"
+import { useMachine } from "@tdreyno/fizz-react"
+
+const open = defineInput("open", false)
+const toggle = action("Toggle")
+const Ready = state<ReturnType<typeof toggle>>({
+  Toggle: (_, __, { getInput, requestInputChange }) =>
+    requestInputChange(open, !getInput(open)),
+}, { name: "Ready" })
+const panelMachine = createMachine({
+  actions: { toggle },
+  inputs: [open],
+  selectors: { isOpen: selectWhen(Ready, (_, __, context) => context.getInput(open)) },
+  states: { Ready },
+})
+
+const Panel = ({ isOpen, onOpenChange }: {
+  isOpen: boolean
+  onOpenChange: (next: boolean) => void
+}) => {
+  const machine = useMachine(panelMachine, panelMachine.states.Ready(), {
+    inputs: { open: isOpen },
+  })
+
+  useEffect(() => machine.runtime!.onInputChange(open, onOpenChange), [
+    machine.runtime,
+    onOpenChange,
+  ])
+  return <button onClick={() => machine.actions.toggle()}>
+    {machine.selectors.isOpen ? "Close" : "Open"}
+  </button>
+}
+```
+
+The hook keeps the runtime when props change. The render's `context`
+and selectors use a render-local view of the incoming inputs; the runtime itself
+is updated in a layout effect after commit, before paint. Abandoned renders do
+not update the runtime or run entry effects. Input change notifications to
+optimized subscribers are batched after commit. Imperative reads from
+`machine.runtime.context` during render therefore reflect the last committed
+inputs; use `machine.context` or selectors to render.
+
+Omitting a previously supplied key releases it to its last uncontrolled value.
+Inputs and restart data must be treated as immutable. For input synchronization,
+React compares primitives and functions by identity and compares arrays, plain
+objects, dates, maps, and sets by their contents (map and set iteration order
+matters). Other objects use identity. Equivalent values retain their previous
+runtime reference. Optimized handles can change identity when `options.inputs`
+changes; their runtime stays the same.
+
 ## Unmount teardown semantics
 
 `useMachine(...)` and `createMachineContext(...)` both tear the runtime down with `runtime.disconnect()` on unmount.
@@ -516,6 +572,7 @@ The hook currently accepts an `options` object with these fields in its type:
 - `maxHistory`
 - `enableLogging`
 - `driver`
+- `inputs`
 - `restartOnInitialStateChange`
 
 In the current implementation:
@@ -523,7 +580,8 @@ In the current implementation:
 - `maxHistory` is used when creating the initial context
 - `enableLogging` is used when creating the initial context
 - `driver` is forwarded to runtime creation as the browser driver option
-- `restartOnInitialStateChange` exists in the type but is not currently used by the hook implementation
+- `inputs` controls declared inputs and is synchronized after each committed prop change
+- `restartOnInitialStateChange` defaults to false. When true, a committed change to the initial state's name or serializable data creates a new runtime; the old runtime is disconnected and the new runtime enters after commit. Restart comparison ignores function identity and opaque objects of the same prototype; use state data to express changes that should trigger a restart. Freshly created equivalent transitions do not restart, and changing the option alone does not restart.
 - runtime `monitor` options are not currently forwarded through the hook setup
 
 Use the built-in browser implementation from the browser entrypoint when you want a browser-backed driver:

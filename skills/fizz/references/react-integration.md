@@ -22,6 +22,26 @@ The current hook implementation in `packages/fizz-react/src/useMachine.ts`:
 
 The hook options include a `driver` field, which is forwarded to `createRuntime(...)` as `browserDriver`.
 
+Pass declared controlled values as `options.inputs`, for example
+`useMachine(machine, Ready(), { inputs: { open: isOpen } })`. Rendered context
+and selectors see a render-local input view; the existing runtime is updated
+after commit in a layout effect, without publishing abandoned renders. Read
+`machine.context` or selectors while rendering; `machine.runtime.context`
+reflects the last commit. Subscribe to change requests with
+`runtime.onInputChange(token, listener)` in an effect. Removing a controlled key
+restores its last uncontrolled value. Optimized subscriber notifications are
+batched after commit.
+
+`restartOnInitialStateChange` defaults to false. If true, a committed change
+to initial state name or data disconnects the old runtime and starts a new one
+after commit. Arrays, plain objects, dates, maps, and sets are compared by
+contents (map/set order matters). Function identities and opaque objects with
+the same prototype are ignored for restart comparisons; use serializable state
+data to express changes that must trigger a restart. Treat values as immutable.
+Equivalent fresh transitions do not restart.
+Optimized handles can change identity as input options change; the runtime
+does not.
+
 Use the built-in browser driver from core:
 
 ```typescript

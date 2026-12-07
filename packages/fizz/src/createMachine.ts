@@ -1,4 +1,5 @@
 import { isStrictMode, validateIdentities } from "./identity.js"
+import type { Input } from "./inputs.js"
 import type { MachineContract } from "./machineContract.js"
 import type { StateSelector } from "./selectors.js"
 
@@ -12,10 +13,7 @@ type MachineStates = Record<
 
 type MachineSelectors<States extends MachineStates> = Record<
   string,
-  StateSelector<
-    States[keyof States] | ReadonlyArray<States[keyof States]>,
-    unknown
-  >
+  StateSelector<States[keyof States] | ReadonlyArray<States[keyof States]>, any>
 >
 
 export type MachineDefinition<
@@ -30,6 +28,7 @@ export type MachineDefinition<
   clients?: Clients
   contract?: MachineContract
   initialState?: InitialState
+  inputs?: ReadonlyArray<Input<unknown>>
   id?: string
   name?: string
   outputActions?: OutputActions
@@ -56,21 +55,24 @@ export type CreatedMachineDefinition<
   InitialState,
   Selectors,
   Clients
-> & {
-  [createdMachineSymbol]: true
-  withInitialState: <NextInitialState>(
-    initialState: NextInitialState,
-  ) => CreatedMachineDefinition<
-    States,
-    Actions,
-    OutputActions,
-    NextInitialState,
-    Selectors,
-    Clients
-  > & {
-    initialState: NextInitialState
+> &
+  (Selectors extends Record<string, never>
+    ? unknown
+    : { selectors: Selectors }) & {
+    [createdMachineSymbol]: true
+    withInitialState: <NextInitialState>(
+      initialState: NextInitialState,
+    ) => CreatedMachineDefinition<
+      States,
+      Actions,
+      OutputActions,
+      NextInitialState,
+      Selectors,
+      Clients
+    > & {
+      initialState: NextInitialState
+    }
   }
-}
 
 const createMachineWithMethods = <
   States extends MachineStates,

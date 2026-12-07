@@ -20,8 +20,9 @@ import {
 } from "./action.js"
 import type { CreatedMachineDefinition } from "./createMachine.js"
 import { createMachine } from "./createMachine.js"
-import type { RetryPolicy } from "./effect.js"
+import type { Effect, RetryPolicy } from "./effect.js"
 import { retryAsync } from "./effect.js"
+import type { Input, InputReader } from "./inputs.js"
 import type { StateSelector } from "./selectors.js"
 import type {
   BoundStateFn,
@@ -84,6 +85,11 @@ type FluentStateUtils<
   Resources extends Record<string, unknown> = Record<string, unknown>,
   Clients extends Record<string, unknown> = Record<string, unknown>,
 > = {
+  getInput: <Value>(input: Input<Value>) => Value
+  requestInputChange: <Value>(
+    input: Input<Value>,
+    value: NoInfer<Value>,
+  ) => Effect
   update: (
     data: Data,
   ) => StateTransition<
@@ -329,10 +335,10 @@ export interface FluentState<
   >
 
   when(
-    predicate: (data: Data) => boolean,
+    predicate: (data: Data, utils: InputReader) => boolean,
   ): FluentState<Name, Actions, Data, TimeoutId, IntervalId, Resources, Clients>
   unless(
-    predicate: (data: Data) => boolean,
+    predicate: (data: Data, utils: InputReader) => boolean,
   ): FluentState<Name, Actions, Data, TimeoutId, IntervalId, Resources, Clients>
   describe(): FluentStateDescription
 }
@@ -404,7 +410,10 @@ export const state = <Data = undefined, Name extends string = string>(
     return stateFn
   }
 
-  const applyGuard = (predicate: (data: Data) => boolean, invert: boolean) => {
+  const applyGuard = (
+    predicate: (data: Data, utils: InputReader) => boolean,
+    invert: boolean,
+  ) => {
     if (!registrationCursor.lastActionType) {
       throw createFluentConfigError(
         "MISSING_PREVIOUS_HANDLER",
@@ -427,8 +436,8 @@ export const state = <Data = undefined, Name extends string = string>(
 
     handlers[previousActionType] = ((data, payload, utils) => {
       const shouldRun = invert
-        ? !predicate(data as Data)
-        : predicate(data as Data)
+        ? !predicate(data as Data, utils as InputReader)
+        : predicate(data as Data, utils as InputReader)
 
       if (!shouldRun) {
         return

@@ -5,6 +5,7 @@ import type {
   AnyBoundState,
   ContextValue,
   MachineHandle,
+  SelectorMap,
 } from "./machineStore.js"
 
 export type MachineSubscriptionOptions = {
@@ -166,16 +167,17 @@ export const useSelector = <
   AM extends ActionMap,
   OAM extends ActionMap,
   Selected,
+  SEL extends SelectorMap<SM> = Record<string, never>,
 >(
-  machine: MachineHandle<SM, AM, OAM>,
-  selector: (snapshot: ContextValue<SM, AM, OAM>) => Selected,
+  machine: MachineHandle<SM, AM, OAM, SEL>,
+  selector: (snapshot: ContextValue<SM, AM, OAM, SEL>) => Selected,
   equalityFn: (a: Selected, b: Selected) => boolean = Object.is,
 ): Selected => {
   const selectedRef = useRef<Selected | undefined>(undefined)
   const hasValueRef = useRef(false)
 
   const getSelectedSnapshot = () => {
-    const next = selector(machine.getSnapshot())
+    const next = selector(machine.__getRenderSnapshot())
 
     if (
       hasValueRef.current &&

@@ -29,6 +29,7 @@ import {
   cancelInterval as cancelIntervalEffect,
   cancelTimer as cancelTimerEffect,
   Effect,
+  effect,
   isEffect,
   noop,
   output,
@@ -41,6 +42,7 @@ import {
   startTimer as startTimerEffect,
 } from "./effect.js"
 import { markGeneratedIdentity } from "./identity.js"
+import type { Input } from "./inputs.js"
 import type { Runtime } from "./runtime.js"
 import type { WrappedHandlerMachine } from "./runtime/wrappedHandlerMachine.js"
 import {
@@ -128,6 +130,11 @@ type StateUtils<
   Resources extends Record<string, unknown> = Record<string, unknown>,
   Clients extends Record<string, unknown> = Record<string, unknown>,
 > = {
+  getInput: <Value>(input: Input<Value>) => Value
+  requestInputChange: <Value>(
+    input: Input<Value>,
+    value: NoInfer<Value>,
+  ) => Effect
   update: (
     data: Data,
   ) => StateTransition<
@@ -986,6 +993,11 @@ export const stateWrapper = <
     action: A,
     data: Data,
     utils: {
+      getInput: <Value>(input: Input<Value>) => Value
+      requestInputChange: <Value>(
+        input: Input<Value>,
+        value: NoInfer<Value>,
+      ) => Effect
       update: (data: Data) => StateTransition<Name, A, Data>
       parentRuntime?: InternalRuntime
       trigger: (action: A) => void
@@ -1041,6 +1053,15 @@ export const stateWrapper = <
           action,
           data,
           {
+            getInput: input => {
+              if (!runtime) throw new Error("Input access requires a runtime")
+              return runtime.context.getInput(input)
+            },
+            requestInputChange: (input, value) =>
+              effect("requestInputChange", value, () => {
+                if (!runtime) throw new Error("Input changes require a runtime")
+                runtime.requestInputChange(input, value)
+              }),
             update,
             trigger: (a: A) => {
               void runtime?.run(a)

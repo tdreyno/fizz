@@ -118,6 +118,68 @@ Handlers receive three values:
 
 The runtime itself also holds a `Context`, which tracks state history and runtime options such as logging configuration. Most application logic should care about state data, not the runtime context internals.
 
+### Controlled and uncontrolled inputs
+
+Inputs describe values supplied by the host or owned by the runtime. They are
+separate from state data, so an externally controlled value is not overwritten
+by an ordinary state update.
+
+```typescript
+import {
+  action,
+  createMachine,
+  createRuntime,
+  defineInput,
+  selectWhen,
+  state,
+} from "@tdreyno/fizz"
+
+const open = defineInput("open", false)
+const toggle = action("Toggle")
+const Ready = state<ReturnType<typeof toggle>>(
+  {
+    Toggle: (_, __, { getInput, requestInputChange }) =>
+      requestInputChange(open, !getInput(open)),
+  },
+  { name: "Ready" },
+)
+
+const machine = createMachine({
+  actions: { toggle },
+  inputs: [open],
+  selectors: {
+    isOpen: selectWhen(Ready, (_, __, context) => context.getInput(open)),
+  },
+  states: { Ready },
+})
+
+const runtime = createRuntime(machine, Ready(), { inputs: { open: false } })
+const unsubscribe = runtime.onInputChange(open, next => console.log(next))
+await runtime.run(toggle()) // requests true; effective open is still false
+runtime.setInputs({ open: true }) // the host accepts the request
+unsubscribe()
+```
+
+An input is controlled when its name is present in runtime `inputs`, including
+when its value is `false`, `0`, or `undefined`. Otherwise it starts with the
+declared default and a request updates its runtime-owned value. Requests emit to
+`onInputChange` in both modes. `setInputs(partial)` makes the specified keys
+controlled and preserves other keys; `setInput(token, value)` is the typed
+single-key alternative. `replaceInputs(values)` replaces the controlled set;
+removing a key restores its last uncontrolled value. Unknown or duplicate names
+throw. Reads and requests must use the exact token declared on the machine,
+not another token with the same name. Treat input values as immutable.
+
+Input updates notify context and selector subscribers without dispatching an
+action. `runtime.subscribeGuard(context => context.getInput(open), listener)`
+re-evaluates a pure guard on context updates and notifies the listener when its
+boolean result changes. `route` predicates receive an optional third `utils` argument, and
+fluent `.when`/`.unless` predicates receive `utils` second; use
+`utils.getInput(token)` to read the latest value when a guard runs. Updating an
+input does not itself execute a handler or cause an eventless transition.
+Input values are not part of runtime snapshots; provide controlled values again
+when restoring a runtime.
+
 ### Transitions
 
 Handlers return work instead of performing every side effect inline.

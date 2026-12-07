@@ -56,7 +56,7 @@ export {
 } from "./composition.js"
 export type { ConnectExternalSnapshotOptions } from "./connectExternalSnapshot.js"
 export { connectExternalSnapshot } from "./connectExternalSnapshot.js"
-export * from "./context.js"
+export { Context, createInitialContext, History } from "./context.js"
 export type {
   CreatedMachineDefinition,
   MachineDefinition,
@@ -65,6 +65,8 @@ export { createMachine } from "./createMachine.js"
 export * from "./effect.js"
 export * from "./errors.js"
 export { setStrictMode } from "./identity.js"
+export type { Input, InputReader, InputValues } from "./inputs.js"
+export { defineInput } from "./inputs.js"
 export type {
   ContractSchema,
   ContractSchemaValidator,
