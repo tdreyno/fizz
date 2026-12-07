@@ -54,6 +54,10 @@ Output map aliases and command-channel output ergonomics are documented in [Outp
 
 Each created machine also exposes `.withInitialState(...)` to produce a copy with a different runtime starting state.
 
+Optional `contract` metadata and `describeMachine(...)` expose machine
+interfaces and declared transitions at runtime. See
+[Machine Contracts](./machine-contracts.md) for schema and validation options.
+
 ```ts
 const RuntimeEditorMachine = EditorMachine.withInitialState(
   Editing({ draftId: "draft-42" }),

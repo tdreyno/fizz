@@ -1,3 +1,4 @@
+import type { MachineContract } from "./machineContract.js"
 import type { StateSelector } from "./selectors.js"
 
 type MachineStates = Record<
@@ -26,6 +27,7 @@ export type MachineDefinition<
 > = {
   actions?: Actions
   clients?: Clients
+  contract?: MachineContract
   initialState?: InitialState
   name?: string
   outputActions?: OutputActions

@@ -52,7 +52,10 @@ export const renderMachineGraphText = (graph: MachineGraph): string => {
     .filter(state => isRenderableState(state.filePath))
     .map(state => state.name)
   const outputNames = Array.from(
-    new Set(graph.states.flatMap(state => state.outputs)),
+    new Set([
+      ...(graph.outputs ?? []),
+      ...graph.states.flatMap(state => state.outputs),
+    ]),
   ).sort((left, right) => left.localeCompare(right))
 
   return [
