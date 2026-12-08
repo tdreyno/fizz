@@ -1,5 +1,16 @@
 # @tdreyno/fizz
 
+## 8.24.0
+
+### Minor Changes
+
+- 3068ec6: Add a versioned JSON declarative machine API, runtime compiler, and published JSON Schema.
+
+### Patch Changes
+
+- dae81b3: Keep independent connected receivers running when a sibling fails under branch isolation.
+- 742165e: Fix default output timing and isolate failures across connected composition branches.
+
 ## 8.23.0
 
 ### Minor Changes
