@@ -507,7 +507,7 @@ Runtime creation options include:
 - `customLogger`
 - `monitor`
 - `queueFailurePolicy` (`"isolate-branch"` by default, or `"abort-drain"`)
-- `outputDelivery` (`"inline"` by default, or `"after-drain"`)
+- `outputDelivery` (`"after-drain"` by default, or `"inline"` for immediate delivery)
 - `unhandledAction` (`"ignore"` by default, or `"warn"` / `"throw"`)
 - `maxItemsPerDrain` (default `10_000`) and `maxCausalDepth` (default `1_000`), positive safe integers
 - `asyncDriver`

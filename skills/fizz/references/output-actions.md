@@ -119,13 +119,16 @@ Use based on intent:
 - `respondToOutput(type, handler)`: observe and optionally dispatch follow-up internal actions
 - `connectOutputChannel(channelHandlers)`: bind nested channel/type payload handlers for command-style outputs
 
-`createRuntime(..., { outputDelivery: "after-drain" })` defers queued outputs
-until the queue is empty, in emission order; the default is `"inline"`.
-Before awaiting an async handler, leading outputs from completed branches are
-also delivered.
+Queued outputs default to `"after-drain"` delivery: subscribers observe state
+after synchronous follow-up commands in the producing chain settle. Set
+`outputDelivery: "inline"` for immediate delivery. Outputs remain in emission
+order; before awaiting an unrelated async handler, leading outputs from
+completed branches may be delivered.
 Pending outputs from failed producing branches are withheld and reported with
 `output-withheld` monitor events. Detached async job outputs have no producing
-queue branch. Subscribers run in registration order and are not awaited.
+queue branch. Composed runtimes use the composition queue for the same
+branch-aware timing across connected children. Subscribers run in registration
+order and are not awaited.
 Synchronous throws and asynchronous rejections produce
 `output-subscriber-error` events without rejecting the producer or preventing
 other subscribers from running. Reentrant dispatches are processed after the
