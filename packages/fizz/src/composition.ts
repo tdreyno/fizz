@@ -257,6 +257,7 @@ export const createComposition = <
             result = runtime[COMPOSITION_BRIDGE].execute(
               command,
               observations.get(item),
+              item.branch,
             )
           } finally {
             generated = undefined
@@ -286,8 +287,21 @@ export const createComposition = <
             item.runtime[COMPOSITION_BRIDGE].started(item.command, queueSize)
           }
         },
-        onBeforeAwait: () => undefined,
+        onBeforeAwait: item => {
+          const activeBranches = new Set(
+            [item, ...queue].map(queued => queued.branch),
+          )
+          for (const { runtime } of children.values()) {
+            runtime[COMPOSITION_BRIDGE].flushOutputs(activeBranches)
+          }
+        },
         onQueueEmpty: () => {
+          const noActiveBranches = new Set<
+            RuntimeQueueItem<Command>["branch"]
+          >()
+          for (const { runtime } of children.values()) {
+            runtime[COMPOSITION_BRIDGE].flushOutputs(noActiveBranches)
+          }
           if (queue.length) return false
           processing = false
           if (notifyRetainedRoutes) {
@@ -301,7 +315,7 @@ export const createComposition = <
             item.runtime[COMPOSITION_BRIDGE].failed(item.command, error)
           }
         },
-        onQueueFailure: (failed, _error, _dropped, retained) => {
+        onQueueFailure: (failed, error, _dropped, retained) => {
           notifyRetainedRoutes ||= retained.some(item => {
             let current: RuntimeQueueItem<Command> | undefined = item
             while (current) {
@@ -315,6 +329,9 @@ export const createComposition = <
             }
             return false
           })
+          for (const { runtime } of children.values()) {
+            runtime[COMPOSITION_BRIDGE].withholdOutputs(failed.branch, error)
+          }
           let root = failed
           while (root.parent) root = root.parent
           if (root.item.kind === "operation") {

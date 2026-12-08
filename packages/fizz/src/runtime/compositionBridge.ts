@@ -14,7 +14,11 @@ export type CompositionBridge = {
     action: RuntimeAction,
     observation?: RuntimeDispatchObservation,
   ) => Promise<void>
-  output: (runtime: CompositionRuntime, action: RuntimeAction) => void
+  output: (
+    runtime: CompositionRuntime,
+    action: RuntimeAction,
+    branch?: RuntimeQueueBranch,
+  ) => void
   detach: (runtime: CompositionRuntime) => void
   report: (error: unknown) => void
 }
@@ -25,6 +29,7 @@ export type CompositionRuntime = {
     execute: (
       command: RuntimeDebugCommand,
       observation?: RuntimeDispatchObservation,
+      branch?: RuntimeQueueBranch,
     ) => RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]>
     started: (command: RuntimeDebugCommand, queueSize: number) => void
     completed: (
@@ -32,6 +37,8 @@ export type CompositionRuntime = {
       generated: RuntimeDebugCommand[],
     ) => void
     failed: (command: RuntimeDebugCommand, error: unknown) => void
+    flushOutputs: (activeBranches: ReadonlySet<RuntimeQueueBranch>) => void
+    withholdOutputs: (branch: RuntimeQueueBranch, error: unknown) => void
     notify: (action?: RuntimeAction) => void
   }
 }

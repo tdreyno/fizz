@@ -10,6 +10,7 @@ import { createMachine } from "../createMachine.js"
 import { effect, output, resource } from "../effect.js"
 import { stateWithNested } from "../nested.js"
 import { createParallelMachine } from "../parallelMachine.js"
+import type { RuntimeDebugEvent } from "../runtime.js"
 import { createControlledTimerDriver } from "../runtime.js"
 import { state } from "../state.js"
 import { deferred } from "../test.js"
@@ -51,6 +52,115 @@ describe("composition connections", () => {
     await composition.run("left", send(-1))
     await composition.run("left", send(2))
     expect(composition.child("right").currentState().data).toEqual(["2"])
+    composition.disconnect()
+  })
+
+  test("delivers composed child outputs after synchronous follow-up commands by default", async () => {
+    const start = action("Start")
+    const followUp = action("FollowUp")
+    const notice = action("Notice")
+    const Source = state<
+      ReturnType<typeof start> | ReturnType<typeof followUp>,
+      number
+    >({
+      Start: () => [output(notice()), followUp()],
+      FollowUp: (data, _, { update }) => update(data + 1),
+    })
+    const source = createMachine({
+      actions: { start, followUp },
+      initialState: Source(0),
+      outputs: { notice },
+      states: { Source },
+    })
+    const composition = createComposition({ machines: { source } })
+    await composition.spawn("child", "source")
+    const seen: unknown[] = []
+    composition.child("child").onOutput(() => {
+      seen.push(composition.child("child").currentState().data)
+    })
+
+    await composition.run("child", start())
+
+    expect(seen).toEqual([1])
+    composition.disconnect()
+  })
+
+  test("delivers a completed composed output before unrelated async work settles", async () => {
+    const start = action("Start")
+    const followUp = action("FollowUp")
+    const later = action("Later")
+    const notice = action("Notice")
+    const gate = deferred<void>()
+    const Source = state<
+      | ReturnType<typeof start>
+      | ReturnType<typeof followUp>
+      | ReturnType<typeof later>,
+      number
+    >({
+      Start: () => [output(notice()), followUp()],
+      FollowUp: (data, _, { update }) => update(data + 1),
+      Later: async () => {
+        await gate.promise
+      },
+    })
+    const source = createMachine({
+      actions: { start, followUp, later },
+      initialState: Source(0),
+      outputs: { notice },
+      states: { Source },
+    })
+    const composition = createComposition({ machines: { source } })
+    await composition.spawn("child", "source")
+    const seen: unknown[] = []
+    composition.child("child").onOutput(() => {
+      seen.push(composition.child("child").currentState().data)
+    })
+
+    const first = composition.run("child", start())
+    const unrelated = composition.run("child", later())
+    await first
+    expect(seen).toEqual([1])
+    gate.resolve()
+    await unrelated
+    composition.disconnect()
+  })
+
+  test("withholds a composed output when its follow-up branch fails", async () => {
+    const start = action("Start")
+    const fail = action("Fail")
+    const notice = action("Notice")
+    const error = new Error("follow-up failed")
+    const Source = state<ReturnType<typeof start> | ReturnType<typeof fail>>({
+      Start: () => [output(notice()), fail()],
+      Fail: () => {
+        throw error
+      },
+    })
+    const source = createMachine({
+      actions: { start, fail },
+      initialState: Source(),
+      outputs: { notice },
+      states: { Source },
+    })
+    const events: RuntimeDebugEvent[] = []
+    const composition = createComposition({
+      machines: { source },
+      childOptions: { monitor: event => events.push(event) },
+    })
+    await composition.spawn("child", "source")
+    const seen: string[] = []
+    composition.child("child").onOutput(value => seen.push(value.type))
+
+    await expect(composition.run("child", start())).rejects.toBe(error)
+
+    expect(seen).toEqual([])
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "output-withheld",
+        output: notice(),
+        error,
+      }),
+    )
     composition.disconnect()
   })
 

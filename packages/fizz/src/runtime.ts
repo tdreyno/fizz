@@ -90,7 +90,10 @@ import type {
 } from "./runtime/runtimeContracts.js"
 import type { RuntimeModuleSet } from "./runtime/runtimeModules.js"
 import { createRuntimeModules } from "./runtime/runtimeModules.js"
-import type { RuntimeQueueItem } from "./runtime/runtimeQueue.js"
+import type {
+  RuntimeQueueBranch,
+  RuntimeQueueItem,
+} from "./runtime/runtimeQueue.js"
 import {
   createQueueItem,
   queueItemsFromCommands,
@@ -297,6 +300,7 @@ export class Runtime<
   readonly #pendingOutputs: Array<{
     output: ReturnType<OAM[keyof OAM]>
     root: RuntimeQueueItem<RuntimeDebugCommand> | undefined
+    branch: RuntimeQueueBranch | undefined
   }> = []
   #executingItem: RuntimeQueueItem<RuntimeDebugCommand> | undefined
   readonly #dispatches = new WeakMap<
@@ -304,6 +308,7 @@ export class Runtime<
     RuntimeDispatchObservation
   >()
   #compositionDispatch: RuntimeDispatchObservation | undefined
+  #compositionBranch: RuntimeQueueBranch | undefined
   #compositionBridge: CompositionBridge | undefined
   readonly #validActions: Set<string>
   readonly #contract: MachineContract | undefined
@@ -425,13 +430,21 @@ export class Runtime<
           })
         }
 
-        this.#compositionBridge?.output(this, output)
+        this.#compositionBridge?.output(this, output, this.#compositionBranch)
 
-        if (options.outputDelivery === "after-drain") {
+        if (options.outputDelivery !== "inline") {
           let root = this.#executingItem
           while (root?.parent) root = root.parent
-          this.#pendingOutputs.push({ output, root })
-          if (!root && canQueueStartProcessing(this.#queueMachine)) {
+          this.#pendingOutputs.push({
+            output,
+            root,
+            branch: this.#compositionBranch,
+          })
+          if (
+            !this.#compositionBridge &&
+            !root &&
+            canQueueStartProcessing(this.#queueMachine)
+          ) {
             this.#queueMachine = startQueueProcessing(this.#queueMachine)
             void this.#processQueueHead()
           }
@@ -1119,12 +1132,16 @@ export class Runtime<
     execute: (
       command: RuntimeDebugCommand,
       observation?: RuntimeDispatchObservation,
+      branch?: RuntimeQueueBranch,
     ) => {
+      const previousBranch = this.#compositionBranch
       this.#compositionDispatch = observation
+      this.#compositionBranch = branch
       try {
         return this.#executeCommand(command)
       } finally {
         this.#compositionDispatch = undefined
+        this.#compositionBranch = previousBranch
       }
     },
     started: (command: RuntimeDebugCommand, queueSize: number) =>
@@ -1135,6 +1152,10 @@ export class Runtime<
     ) => this.#queueRunnerOptions.onCommandCompleted(command, generated),
     failed: (command: RuntimeDebugCommand, error: unknown) =>
       this.#queueRunnerOptions.onRuntimeError(command, error),
+    flushOutputs: (activeBranches: ReadonlySet<RuntimeQueueBranch>) =>
+      this.#flushComposedOutputs(activeBranches),
+    withholdOutputs: (branch: RuntimeQueueBranch, error: unknown) =>
+      this.#withholdComposedOutputs(branch, error),
     notify: (action?: RuntimeAction) => this.#contextDidChange(action),
   }
 
@@ -1309,6 +1330,35 @@ export class Runtime<
   #flushOutputs() {
     const outputs = this.#pendingOutputs.splice(0)
     outputs.forEach(({ output }) => this.#deliverOutput(output))
+  }
+
+  #flushComposedOutputs(activeBranches: ReadonlySet<RuntimeQueueBranch>) {
+    while (this.#pendingOutputs.length > 0) {
+      const entry = this.#pendingOutputs[0]!
+      if (
+        entry.branch
+          ? activeBranches.has(entry.branch)
+          : activeBranches.size > 0
+      ) {
+        break
+      }
+      this.#pendingOutputs.shift()
+      this.#deliverOutput(entry.output)
+    }
+  }
+
+  #withholdComposedOutputs(branch: RuntimeQueueBranch, error: unknown) {
+    const withheld = this.#pendingOutputs.filter(
+      entry => entry.branch === branch,
+    )
+    withheld.forEach(entry => {
+      this.#pendingOutputs.splice(this.#pendingOutputs.indexOf(entry), 1)
+      this.#emitMonitor({
+        type: "output-withheld",
+        output: entry.output,
+        error,
+      })
+    })
   }
 
   #deliverOutput(output: ReturnType<OAM[keyof OAM]>) {

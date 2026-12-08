@@ -50,43 +50,80 @@ describe("runtime output delivery", () => {
     },
   )
 
-  test("delivers in emission order after follow-up updates and reentrant dispatches", async () => {
+  test.each([
+    ["default", undefined],
+    ["after-drain", "after-drain"],
+  ] as const)(
+    "delivers in emission order after follow-up updates and reentrant dispatches (%s)",
+    async (_, outputDelivery) => {
+      const start = action("Start")
+      const followUp = action("FollowUp")
+      const reentrant = action("Reentrant")
+      const notice = action("Notice").withPayload<number>()
+      const Active = state<
+        | ReturnType<typeof start>
+        | ReturnType<typeof followUp>
+        | ReturnType<typeof reentrant>,
+        number
+      >({
+        Start: () => [output(notice(1)), followUp(), output(notice(2))],
+        FollowUp: (_, __, { update }) => update(42),
+        Reentrant: () => output(notice(3)),
+      })
+      const runtime = createRuntime(
+        createMachine({
+          actions: { start, followUp, reentrant },
+          outputs: { notice },
+          states: { Active },
+        }),
+        Active(0),
+        outputDelivery ? { outputDelivery } : {},
+      )
+      const seen: Array<[number, unknown]> = []
+      let dispatched: Promise<void> | undefined
+      runtime.onOutput(value => {
+        seen.push([value.payload, runtime.currentState().data])
+        if (value.payload === 1) dispatched = runtime.run(reentrant())
+      })
+      await runtime.run(start())
+      await dispatched
+      expect(seen).toEqual([
+        [1, 42],
+        [2, 42],
+        [3, 42],
+      ])
+    },
+  )
+
+  test("delivers inline outputs before follow-up updates when explicitly requested", async () => {
     const start = action("Start")
     const followUp = action("FollowUp")
-    const reentrant = action("Reentrant")
-    const notice = action("Notice").withPayload<number>()
+    const notice = action("Notice")
     const Active = state<
-      | ReturnType<typeof start>
-      | ReturnType<typeof followUp>
-      | ReturnType<typeof reentrant>,
+      ReturnType<typeof start> | ReturnType<typeof followUp>,
       number
     >({
-      Start: () => [output(notice(1)), followUp(), output(notice(2))],
+      Start: () => [output(notice()), followUp()],
       FollowUp: (_, __, { update }) => update(42),
-      Reentrant: () => output(notice(3)),
     })
     const runtime = createRuntime(
       createMachine({
-        actions: { start, followUp, reentrant },
+        actions: { start, followUp },
         outputs: { notice },
         states: { Active },
       }),
       Active(0),
-      { outputDelivery: "after-drain" },
+      { outputDelivery: "inline" },
     )
-    const seen: Array<[number, unknown]> = []
-    let dispatched: Promise<void> | undefined
-    runtime.onOutput(value => {
-      seen.push([value.payload, runtime.currentState().data])
-      if (value.payload === 1) dispatched = runtime.run(reentrant())
+    const seen: unknown[] = []
+    runtime.onOutput(() => {
+      seen.push(runtime.currentState().data)
     })
+
     await runtime.run(start())
-    await dispatched
-    expect(seen).toEqual([
-      [1, 42],
-      [2, 42],
-      [3, 42],
-    ])
+
+    expect(seen).toEqual([0])
+    expect(runtime.currentState().data).toBe(42)
   })
 
   test("withholds failed branch output while delivering independent branch output", async () => {

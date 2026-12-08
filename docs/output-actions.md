@@ -208,23 +208,26 @@ All subscription methods return an unsubscribe function.
 
 ### Delivery and errors
 
-Outputs are delivered inline by default. To observe state after the current
-queue has drained, opt in when creating the runtime:
+Queued outputs are deferred by default so subscribers observe state after
+synchronous follow-up commands in the producing chain have settled. To deliver
+immediately instead, opt in to inline delivery when creating the runtime:
 
 ```ts
 const runtime = createRuntime(EditorMachine, Editing(initialData), {
-  outputDelivery: "after-drain",
+  outputDelivery: "inline",
 })
 ```
 
-In this mode, outputs from queued commands are delivered in emission order
-after queued work completes. Before waiting for an asynchronous handler, the
-runtime also delivers any leading outputs whose branches have already finished.
-A later failure in the producing branch withholds
-its pending outputs and emits an `output-withheld` monitor event with the
-output and error. Independent successful branches retain their outputs.
-Already delivered outputs cannot be retracted. Outputs from detached async
-jobs have no producing queue branch and are delivered when the queue is idle.
+Set `outputDelivery: "after-drain"` to name the default behavior explicitly.
+Queued outputs are delivered in emission order after their producing command
+chain completes. Before waiting for an unrelated asynchronous handler, the
+runtime may deliver leading outputs whose branches have already finished. A
+later failure in the producing branch withholds its pending outputs and emits
+an `output-withheld` monitor event with the output and error. Independent
+successful branches retain their outputs. Already delivered outputs cannot be
+retracted. Outputs from detached async jobs have no producing queue branch and
+are delivered when the queue is idle. Composed runtimes use the composition
+queue to apply the same branch-aware delivery timing across connected children.
 
 Subscribers run in registration order. A subscriber may dispatch another
 action; its queued work runs after the current batch of outputs, and any
