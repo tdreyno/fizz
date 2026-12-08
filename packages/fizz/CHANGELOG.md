@@ -1,5 +1,29 @@
 # @tdreyno/fizz
 
+## 8.23.0
+
+### Minor Changes
+
+- c77ab54: Add optional runtime machine contracts, payload validation, and runtime graph visualization.
+- cb1f6a4: Add opt-in after-drain output delivery and isolate output subscriber failures.
+- c549cb4: Add controlled and uncontrolled machine inputs and synchronize React props with existing runtimes.
+- 9eff3a0: Add unhandled action policies and monitor events, and validate nested forwarding keys.
+- 2078c49: Add synchronous runtime.dispatch outcomes and document immediate state progression and async completion boundaries without changing run's Promise API.
+- 4456e08: Add typed inert state previews with selector results and declared input defaults, without creating runtimes or running lifecycle work.
+
+  Preserve synchronous built-in effect-handler typing while supporting asynchronous host capabilities.
+
+  Fix ShadowRoot name queries and strict browser-driver query-scope typing.
+
+- a5aff9e: Add keyed child compositions with queued output-to-action connections and snapshot restoration.
+- 1079f2d: Add typed named host capabilities with creation-time requirement checks, contract payload diagnostics, and browser registrations backed by existing DOM and timer helpers.
+- db63eb6: Add configurable runtime processing limits and diagnostic events for runaway chains.
+- 4bd2c31: Add opt-in strict identities and machine identity checks for runtime snapshots.
+
+### Patch Changes
+
+- d72a05d: Isolate failed queue branches and settle dropped work; provide an abort-drain compatibility policy and queue failure monitor events.
+
 ## 8.22.0
 
 ### Minor Changes
