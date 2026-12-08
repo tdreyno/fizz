@@ -78,19 +78,16 @@ export type DeclarativeMachineImplementations = {
   >
 }
 
-type DeclarativeData = unknown
 type DeclarativeAction = Action<string, unknown>
-type DeclarativeState = BoundStateFn<string, DeclarativeAction, DeclarativeData>
-type DeclarativeUtils = Parameters<
-  State<string, DeclarativeAction, DeclarativeData>
->[2]
+type DeclarativeState = BoundStateFn<string, DeclarativeAction, unknown>
+type DeclarativeUtils = Parameters<State<string, DeclarativeAction, unknown>>[2]
 type DeclarativeHandler = (
-  data: DeclarativeData,
+  data: unknown,
   payload: unknown,
   utils: DeclarativeUtils,
 ) => void | StateReturn | ReadonlyArray<StateReturn>
 type DeclarativeHandlerMap = Parameters<
-  typeof state<DeclarativeAction, DeclarativeData>
+  typeof state<DeclarativeAction, unknown>
 >[0]
 type DeclarativeCreatedMachine = CreatedMachineDefinition<
   Record<string, DeclarativeState>,
@@ -146,7 +143,7 @@ const assertJsonValue: (
   }
 
   if (typeof value !== "object") {
-    throw new Error(`${path} must contain only JSON values`)
+    throw new TypeError(`${path} must contain only JSON values`)
   }
 
   if (!Array.isArray(value) && !isPlainObject(value)) {
@@ -228,7 +225,7 @@ const cloneJsonValue = (value: unknown, path: string): DeclarativeJsonValue => {
 }
 
 const hasOwn = (record: object, key: string): boolean =>
-  Object.prototype.hasOwnProperty.call(record, key)
+  Object.hasOwn(record, key)
 
 const assertNames = (
   names: ReadonlyArray<string>,
@@ -236,12 +233,12 @@ const assertNames = (
   rejectReservedActions = false,
 ): void => {
   if (!Array.isArray(names)) {
-    throw new Error(`${path} must be an array`)
+    throw new TypeError(`${path} must be an array`)
   }
 
   const seen = new Set<string>()
   for (let index = 0; index < names.length; index += 1) {
-    if (!Object.prototype.hasOwnProperty.call(names, index)) {
+    if (!Object.hasOwn(names, index)) {
       throw new Error(`${path}[${index}] must contain a name`)
     }
 
@@ -276,10 +273,23 @@ const getImplementation = <T>(
 
   const implementation = implementations[name]
   if (typeof implementation !== "function") {
-    throw new Error(`${path} must reference a callable ${kind} '${name}'`)
+    throw new TypeError(`${path} must reference a callable ${kind} '${name}'`)
   }
 
   return implementation
+}
+
+const validateNamedImplementation = (
+  name: string | undefined,
+  implementations: Readonly<Record<string, unknown>> | undefined,
+  path: string,
+  kind: string,
+): void => {
+  if (name === undefined) return
+  if (typeof name !== "string" || name.length === 0) {
+    throw new Error(`${path} must be a non-empty string`)
+  }
+  getImplementation(implementations, name, path, kind)
 }
 
 const validateDefinition = (
@@ -382,37 +392,18 @@ const validateDefinition = (
           )
         }
 
-        if (transition.guard !== undefined) {
-          if (
-            typeof transition.guard !== "string" ||
-            transition.guard.length === 0
-          ) {
-            throw new Error(`${path}.guard must be a non-empty string`)
-          }
-
-          getImplementation(
-            implementations.guards,
-            transition.guard,
-            `${path}.guard`,
-            "guard",
-          )
-        }
-
-        if (transition.update !== undefined) {
-          if (
-            typeof transition.update !== "string" ||
-            transition.update.length === 0
-          ) {
-            throw new Error(`${path}.update must be a non-empty string`)
-          }
-
-          getImplementation(
-            implementations.updates,
-            transition.update,
-            `${path}.update`,
-            "update",
-          )
-        }
+        validateNamedImplementation(
+          transition.guard,
+          implementations.guards,
+          `${path}.guard`,
+          "guard",
+        )
+        validateNamedImplementation(
+          transition.update,
+          implementations.updates,
+          `${path}.update`,
+          "update",
+        )
 
         if (transition.emit !== undefined) {
           if (
@@ -469,6 +460,18 @@ const createActionMap = (names: ReadonlyArray<string>) =>
 const isStateReturnArray = (
   value: DeclarativeEffectReturn,
 ): value is ReadonlyArray<StateReturn> => Array.isArray(value)
+
+const appendEffectResult = (
+  results: StateReturn[],
+  effect: DeclarativeEffectReturn,
+): void => {
+  if (effect === undefined) return
+  if (isStateReturnArray(effect)) {
+    effect.forEach(item => results.push(item))
+  } else {
+    results.push(effect)
+  }
+}
 
 export const createDeclarativeMachine = (
   definition: DeclarativeMachineDefinition,
@@ -545,12 +548,7 @@ export const createDeclarativeMachine = (
                   args: reference.args,
                 })
 
-                if (effect === undefined) return
-                if (isStateReturnArray(effect)) {
-                  effect.forEach(item => results.push(item))
-                } else {
-                  results.push(effect)
-                }
+                appendEffectResult(results, effect)
               })
 
               if (transition.emit !== undefined) {
@@ -569,7 +567,7 @@ export const createDeclarativeMachine = (
 
       stateFactories.set(
         stateName,
-        state<DeclarativeAction, DeclarativeData>(handlers, {
+        state<DeclarativeAction, unknown>(handlers, {
           name: stateName,
         }),
       )

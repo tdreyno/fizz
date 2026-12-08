@@ -1,6 +1,7 @@
 import type { Action } from "../action.js"
 import { action } from "../action.js"
 import { createMachine } from "../createMachine.js"
+import type { DeclarativeJsonValue } from "../declarativeMachine.js"
 import { createDeclarativeMachine } from "../declarativeMachine.js"
 import { effect, output } from "../effect.js"
 import { describeMachine } from "../machineContract.js"
@@ -278,6 +279,136 @@ describe("declarative machines", () => {
         initialData: { presses: Number.NaN },
       }),
     ).toThrow("definition.initialData.presses must contain only JSON values")
+  })
+
+  test("rejects circular and sparse JSON arrays", () => {
+    const circular: DeclarativeJsonValue[] = []
+    circular.push(circular)
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        initialData: circular,
+      }),
+    ).toThrow("definition.initialData[0] must not contain circular references")
+
+    const sparse = Array<number>(1)
+    expect(() =>
+      createDeclarativeMachine({ ...definition, initialData: sparse }),
+    ).toThrow("definition.initialData arrays must not contain holes")
+  })
+
+  test("reports invalid value types as type errors", () => {
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        initialData: { presses: Number.NaN },
+      }),
+    ).toThrow(TypeError)
+
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        actions: "PressStart" as unknown as string[],
+      }),
+    ).toThrow(TypeError)
+
+    expect(() =>
+      createDeclarativeMachine(definition, {
+        guards: { enabled: true as unknown as () => boolean },
+      }),
+    ).toThrow(TypeError)
+  })
+
+  test("rejects malformed or duplicate declared names", () => {
+    expect(() =>
+      createDeclarativeMachine({ ...definition, actions: ["PressStart", ""] }),
+    ).toThrow("actions[1] must be a non-empty string")
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        actions: ["PressStart", "PressStart"],
+      }),
+    ).toThrow("actions[1] duplicates 'PressStart'")
+  })
+
+  test("rejects invalid machine metadata and initial state", () => {
+    expect(() =>
+      createDeclarativeMachine({ ...definition, version: -1 }),
+    ).toThrow("version must be a non-negative safe integer")
+    expect(() =>
+      createDeclarativeMachine({ ...definition, initialState: "missing" }),
+    ).toThrow("initialState references unknown state 'missing'")
+  })
+
+  test("validates transition handlers and output references", () => {
+    const transitionDefinition = (transition: {
+      guard?: string
+      update?: string
+      emit?: string
+      emitPayload?: number
+    }) => ({
+      ...definition,
+      states: {
+        ...definition.states,
+        idle: { on: { PressStart: transition } },
+      },
+    })
+
+    expect(() =>
+      createDeclarativeMachine(transitionDefinition({ guard: "" })),
+    ).toThrow("states.idle.on.PressStart.guard must be a non-empty string")
+    expect(() =>
+      createDeclarativeMachine(transitionDefinition({ update: "missing" })),
+    ).toThrow(
+      "states.idle.on.PressStart.update references unknown update 'missing'",
+    )
+    expect(() =>
+      createDeclarativeMachine(transitionDefinition({ emit: "missing" })),
+    ).toThrow(
+      "states.idle.on.PressStart.emit references unknown output 'missing'",
+    )
+    expect(() =>
+      createDeclarativeMachine(transitionDefinition({ emitPayload: 1 })),
+    ).toThrow("states.idle.on.PressStart.emitPayload requires an emit output")
+  })
+
+  test("updates the current state and runs multiple returned effects", async () => {
+    const seen: string[] = []
+    const machine = createDeclarativeMachine(
+      {
+        ...definition,
+        states: {
+          ...definition.states,
+          idle: {
+            ...definition.states.idle,
+            on: {
+              PressStart: {
+                effects: [{ name: "track" }],
+                update: "increment",
+              },
+            },
+          },
+        },
+      },
+      {
+        effects: {
+          track: () => [
+            effect("first", undefined, () => seen.push("first")),
+            effect("second", undefined, () => seen.push("second")),
+          ],
+        },
+        updates: { increment: () => ({ presses: 1 }) },
+      },
+    )
+    const runtime = createRuntime(machine, machine.initialState)
+
+    await runtime.run(action("PressStart")())
+
+    expect(runtime.currentState()).toMatchObject({
+      data: { presses: 1 },
+      name: "idle",
+    })
+    expect(seen).toEqual(["first", "second"])
   })
 
   test("round-trips as JSON without JavaScript functions in the definition", () => {
