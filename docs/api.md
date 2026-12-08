@@ -9,9 +9,10 @@ Dedicated guides already cover the deeper scheduling and testing APIs:
 - [Intervals And Frames](./intervals.md)
 - [Testing](./testing.md)
 
-Optional fluent authoring style:
+Additional authoring guides:
 
 - [Fluent API](./fluent-api.md)
+- [Declarative machines](./declarative-machines.md)
 
 Use the fluent entry point when you prefer chain-first state definitions:
 

@@ -160,6 +160,7 @@ export type RuntimeOptions = {
   contract?: MachineContract
   contractSchemaValidator?: ContractSchemaValidator
   contractViolation?: ContractViolationPolicy
+  validateStateData?: boolean
   debugLabel?: string
   monitor?: RuntimeMonitor
   maxCausalDepth?: number
@@ -314,6 +315,7 @@ export class Runtime<
   readonly #contract: MachineContract | undefined
   readonly #contractSchemaValidator: ContractSchemaValidator | undefined
   readonly #contractViolation: ContractViolationPolicy
+  readonly #validateStateData: boolean
   readonly #inputDefinitions = new Map<string, Input<unknown>>()
   readonly #inputListeners = new Map<string, Set<(value: unknown) => void>>()
   #controlledInputs: Record<string, unknown> = {}
@@ -354,6 +356,7 @@ export class Runtime<
       }
     }
     this.#contract = options.contract
+    this.#validateStateData = options.validateStateData === true
     this.#unhandledAction = options.unhandledAction ?? "ignore"
     this.#contractSchemaValidator = options.contractSchemaValidator
     this.#contractViolation =
@@ -362,6 +365,16 @@ export class Runtime<
       process.env["NODE_ENV"] === "production"
         ? "ignore"
         : "warn")
+    if (this.#validateStateData) {
+      const state = context.currentState
+      validateContractPayload(
+        this.#contract?.states?.[state.name],
+        state.data,
+        `state ${state.name}`,
+        this.#contractViolation,
+        this.#contractSchemaValidator,
+      )
+    }
     const capabilityHandlers = createCapabilityRegistry(
       options.capabilityRequirements ?? [],
       options.capabilities ?? [],
@@ -676,6 +689,11 @@ export class Runtime<
     const controlled = replace
       ? { ...inputs }
       : { ...this.#controlledInputs, ...inputs }
+    this.#inputDefinitions.forEach(input => {
+      if (input.required && !Object.hasOwn(controlled, input.name)) {
+        throw new Error(`Input "${input.name}" requires a host binding`)
+      }
+    })
     const effective = { ...this.#uncontrolledInputs, ...controlled }
     this.#validateInputs(effective)
     const previous = this.context.inputs
@@ -1459,6 +1477,15 @@ export class Runtime<
     ) {
       throw new Error("Strict mode requires an explicit ID for state.")
     }
+    if (this.#validateStateData) {
+      validateContractPayload(
+        this.#contract?.states?.[targetState.name],
+        targetState.data,
+        `state ${targetState.name}`,
+        this.#contractViolation,
+        this.#contractSchemaValidator,
+      )
+    }
     return buildStateTransitionCommands({
       actionCommand,
       context: this.context,
@@ -1533,6 +1560,10 @@ const splitCreateRuntimeOptions = (options: CreateRuntimeOptions = {}) => {
 
   if (options.contractViolation) {
     runtime.contractViolation = options.contractViolation
+  }
+
+  if (options.validateStateData !== undefined) {
+    runtime.validateStateData = options.validateStateData
   }
 
   if (options.debugLabel) {
@@ -1636,6 +1667,15 @@ export function createRuntimeFromHistory<
   if (machine.version !== undefined) runtime.machineVersion = machine.version
   if (machine.contract) {
     runtime.contract = machine.contract
+  }
+  if (!runtime.contractSchemaValidator && machine.contractSchemaValidator) {
+    runtime.contractSchemaValidator = machine.contractSchemaValidator
+  }
+  if (
+    runtime.validateStateData === undefined &&
+    machine.validateStateData !== undefined
+  ) {
+    runtime.validateStateData = machine.validateStateData
   }
   if (machine.inputs !== undefined) runtime.inputDefinitions = machine.inputs
   if (machine.capabilities !== undefined) {
