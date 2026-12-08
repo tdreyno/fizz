@@ -1,0 +1,185 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fizz declarative machine definition, format version 1",
+  "type": "object",
+  "required": [
+    "formatVersion",
+    "id",
+    "initialState",
+    "initialData",
+    "actions",
+    "states"
+  ],
+  "properties": {
+    "formatVersion": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "name": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "initialState": {
+      "type": "string",
+      "minLength": 1
+    },
+    "initialData": {
+      "$ref": "#/$defs/jsonValue"
+    },
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "not": {
+          "enum": [
+            "AsyncCancelled",
+            "BeforeEnter",
+            "ConfirmAccepted",
+            "ConfirmRejected",
+            "Enter",
+            "Exit",
+            "IntervalCancelled",
+            "IntervalStarted",
+            "IntervalTriggered",
+            "OnFrame",
+            "PromptCancelled",
+            "PromptSubmitted",
+            "TimerCancelled",
+            "TimerCompleted",
+            "TimerStarted"
+          ]
+        }
+      },
+      "uniqueItems": true
+    },
+    "outputs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "states": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "$ref": "#/$defs/state"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "jsonValue": {
+      "oneOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/jsonValue"
+          }
+        }
+      ]
+    },
+    "state": {
+      "type": "object",
+      "properties": {
+        "dataSchema": {
+          "type": "object"
+        },
+        "on": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/transition"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "transition": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guard": {
+          "type": "string",
+          "minLength": 1
+        },
+        "guardArgs": {
+          "$ref": "#/$defs/jsonValue"
+        },
+        "update": {
+          "type": "string",
+          "minLength": 1
+        },
+        "updateArgs": {
+          "$ref": "#/$defs/jsonValue"
+        },
+        "effects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/effect"
+          }
+        },
+        "emit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "emitPayload": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "required": ["emitPayload"]
+          },
+          "then": {
+            "required": ["emit"]
+          }
+        }
+      ],
+      "additionalProperties": false
+    },
+    "effect": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "args": {
+          "$ref": "#/$defs/jsonValue"
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

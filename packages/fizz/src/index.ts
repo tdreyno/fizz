@@ -63,6 +63,7 @@ export type {
   MachineDefinition,
 } from "./createMachine.js"
 export { createMachine } from "./createMachine.js"
+export * from "./declarativeMachine.js"
 export * from "./effect.js"
 export * from "./errors.js"
 export { setStrictMode } from "./identity.js"

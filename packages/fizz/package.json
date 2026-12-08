@@ -12,6 +12,7 @@
   "files": [
     "dist",
     "src",
+    "schemas",
     "CHANGELOG.md",
     "LICENSE"
   ],
@@ -61,6 +62,7 @@
       "import": "./dist/parallel.js",
       "require": "./dist/parallel.cjs"
     },
+    "./schemas/declarative-machine-v1.schema.json": "./schemas/declarative-machine-v1.schema.json",
     "./registry": {
       "types": "./dist/registry.d.ts",
       "import": "./dist/registry.js",

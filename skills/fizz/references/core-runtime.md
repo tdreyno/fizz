@@ -8,6 +8,7 @@ The main Fizz package exports its public surface from `packages/fizz/src/index.t
 
 - action helpers from `action.ts`
 - machine definition helpers from `createMachine.ts`
+- declarative machine definitions from `declarativeMachine.ts`
 - context helpers from `context.ts`
 - effect helpers from `effect.ts`
 - routing helpers (`route`, `getRouteMetadata`) from `routing.ts`
@@ -111,6 +112,17 @@ when run. Nested runtimes inherit strict mode; parallel branches use their own
 settings. `setStrictMode(true)` enables the default globally for subsequent
 machines and runtimes; `setStrictMode(false)` disables that default. Generated
 identities and legacy snapshots remain supported when strict mode is off.
+
+## Declarative machine definitions
+
+`createDeclarativeMachine(definition, implementations?)` compiles the
+versioned JSON subset into the existing runtime. The definition contains
+machine/action/output/state names, JSON Schema state-data metadata, and
+transitions; host code supplies named guards, updates, and effects. Unknown
+references fail with their definition paths. State schemas are descriptive
+and are not automatically enforced. See
+[Declarative machines](../../../docs/declarative-machines.md), including the
+published JSON Schema subpath.
 
 ## Machine contracts
 
