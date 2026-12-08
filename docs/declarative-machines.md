@@ -107,6 +107,66 @@ they are not part of the serialized definition. Effect factories run
 synchronously; use Fizz's effect helpers for asynchronous work. For equivalent
 behavior across hosts, action payloads should also be JSON values.
 
+## Inputs and value references
+
+For simple host-neutral behavior, a declarative machine can read current inputs
+and action payloads without a named implementation:
+
+```ts
+import { action, createDeclarativeMachine, createRuntime } from "@tdreyno/fizz"
+import type { DeclarativeMachineDefinition } from "@tdreyno/fizz"
+
+const clickable = {
+  formatVersion: 1,
+  id: "clickable",
+  initialState: "ready",
+  initialData: null,
+  inputs: {
+    disabled: { schema: { type: "boolean" }, default: false },
+  },
+  actions: {
+    Activate: { payloadSchema: { enum: ["pointer", "keyboard"] } },
+  },
+  outputs: {
+    Activated: { payloadSchema: { enum: ["pointer", "keyboard"] } },
+  },
+  states: {
+    ready: {
+      on: {
+        Activate: {
+          when: { read: { from: "input", path: "/disabled" }, equals: false },
+          emit: "Activated",
+          emitPayloadFrom: { from: "payload", path: "" },
+        },
+      },
+    },
+  },
+} satisfies DeclarativeMachineDefinition
+
+const machine = createDeclarativeMachine(clickable)
+const runtime = createRuntime(machine, machine.initialState)
+runtime.onOutput(value => console.log(value.payload))
+await runtime.run(action("Activate", "keyboard")) // emits "keyboard"
+runtime.setInputs({ disabled: true })
+await runtime.run(action("Activate", "pointer")) // emits nothing
+```
+
+Declare each input with a JSON Schema and either a `default` or
+`required: true`. Required inputs must be supplied in the runtime's `inputs`
+option and cannot be released by `replaceInputs`. Input values are read at
+dispatch, so `setInputs` changes the next guard evaluation. Named guards still
+work; if both `when` and `guard` are present, both must pass.
+
+Value references use JSON Pointer: `""` selects the whole value, `/a~1b`
+selects the `a/b` property, and `~0` represents `~`. Sources are `input`,
+`data`, and `payload`. Missing paths throw instead of reading as false.
+`data` always means pre-transition data, including for `emitPayloadFrom`.
+`when.equals` uses structural JSON equality. Use either `emitPayload` or
+`emitPayloadFrom`, not both.
+
+Action and output arrays remain shorthand for names without payload schemas.
+The map form above adds schemas to `describeMachine`'s contract.
+
 ## Validation and runtime behavior
 
 `createDeclarativeMachine(...)` checks the format version, JSON-compatible
@@ -114,10 +174,19 @@ definition values, declared action/output names, initial and target states, and
 registered guard/update/effect references. Errors include the relevant
 definition path, such as `states.idle.on.PressStart.guard`.
 
+The compiler rejects unknown fields and invalid combinations, validates input
+defaults and initial data against their schemas, and uses the bundled Ajv
+Draft 2020-12 validator. At runtime, input values, action/output payloads and
+state data follow `contractViolation`: `"error"` rejects invalid values before
+committing state or delivering outputs, `"warn"` reports them and continues,
+and `"ignore"` skips validation. The default is warn outside production and
+ignore in production. A runtime `contractSchemaValidator` overrides the bundled
+validator. Ajv compiles schemas dynamically, so environments with a strict
+Content Security Policy must permit dynamic code generation.
+
 The returned machine uses Fizz's existing `createMachine` and runtime
-transition machinery. `dataSchema` is descriptive metadata available through
-`describeMachine`; Fizz does not automatically validate state data against
-those schemas. The format does not define arbitrary JavaScript, nested
+transition machinery. State, input, and payload schemas are available through
+`describeMachine`. The format does not define arbitrary JavaScript, nested
 machines, lifecycle handlers, or asynchronous control flow. Fizz's reserved
 runtime action names cannot be declared as ordinary actions. Use the existing
 TypeScript API when a workflow needs those features.

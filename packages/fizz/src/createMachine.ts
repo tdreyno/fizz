@@ -1,7 +1,10 @@
 import type { CapabilityRequirement } from "./capability.js"
 import { isStrictMode, validateIdentities } from "./identity.js"
 import type { Input } from "./inputs.js"
-import type { MachineContract } from "./machineContract.js"
+import type {
+  ContractSchemaValidator,
+  MachineContract,
+} from "./machineContract.js"
 import type { StateSelector } from "./selectors.js"
 
 type MachineStates = Record<
@@ -29,6 +32,8 @@ export type MachineDefinition<
   capabilities?: ReadonlyArray<CapabilityRequirement>
   clients?: Clients
   contract?: MachineContract
+  contractSchemaValidator?: ContractSchemaValidator
+  validateStateData?: boolean
   initialState?: InitialState
   inputs?: ReadonlyArray<Input<unknown>>
   id?: string

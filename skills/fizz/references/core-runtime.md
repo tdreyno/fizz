@@ -116,11 +116,14 @@ identities and legacy snapshots remain supported when strict mode is off.
 ## Declarative machine definitions
 
 `createDeclarativeMachine(definition, implementations?)` compiles the
-versioned JSON subset into the existing runtime. The definition contains
-machine/action/output/state names, JSON Schema state-data metadata, and
-transitions; host code supplies named guards, updates, and effects. Unknown
-references fail with their definition paths. State schemas are descriptive
-and are not automatically enforced. See
+versioned JSON subset into the existing runtime. Inputs have JSON Schemas and
+defaults or required host bindings. Action and output names accept arrays or
+maps with `payloadSchema`. Transitions can compare JSON Pointer references to
+current inputs, pre-transition data, or action payloads with `when`, and
+forward a reference with `emitPayloadFrom`; host code can also supply named
+guards, updates, and effects. Unknown references and missing paths fail.
+Ajv validates defaults and initial data at creation; runtime validation of
+inputs, payloads, and state data follows `contractViolation`. See
 [Declarative machines](../../../docs/declarative-machines.md), including the
 published JSON Schema subpath.
 
@@ -138,7 +141,10 @@ targets from handlers; an omitted `transitions` field means unknown.
 declared action and output payloads. Policies are `"warn"`, `"error"`, and
 `"ignore"`; the default is warn outside production and ignore in production.
 Standard Schema validation must be synchronous; JSON Schema validation requires
-a synchronous adapter returning issue objects. With declared inputs, the input
+a synchronous adapter returning issue objects, supplied on the machine or
+runtime (the runtime takes precedence). `createMachine({ validateStateData:
+true })` also validates initial and transitioned state data. Declarative
+machines enable this and supply a bundled adapter. With declared inputs, the input
 schema validates the complete effective values at creation, external updates,
 and requested changes. Without declarations it remains descriptive. Selector
 and state schemas are descriptive only. `fizz visualize --runtime <compiled-module>`

@@ -23,7 +23,8 @@
     },
     "version": {
       "type": "integer",
-      "minimum": 0
+      "minimum": 0,
+      "maximum": 9007199254740991
     },
     "initialState": {
       "type": "string",
@@ -32,7 +33,35 @@
     "initialData": {
       "$ref": "#/$defs/jsonValue"
     },
+    "inputs": {
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": { "$ref": "#/$defs/input" }
+    },
     "actions": {
+      "oneOf": [
+        { "$ref": "#/$defs/actionNames" },
+        { "$ref": "#/$defs/actionContracts" }
+      ]
+    },
+    "outputs": {
+      "oneOf": [
+        { "$ref": "#/$defs/outputNames" },
+        { "$ref": "#/$defs/outputContracts" }
+      ]
+    },
+    "states": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": {
+        "$ref": "#/$defs/state"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "actionNames": {
       "type": "array",
       "items": {
         "type": "string",
@@ -59,7 +88,7 @@
       },
       "uniqueItems": true
     },
-    "outputs": {
+    "outputNames": {
       "type": "array",
       "items": {
         "type": "string",
@@ -67,16 +96,71 @@
       },
       "uniqueItems": true
     },
-    "states": {
+    "actionContracts": {
       "type": "object",
-      "minProperties": 1,
-      "additionalProperties": {
-        "$ref": "#/$defs/state"
-      }
-    }
-  },
-  "additionalProperties": false,
-  "$defs": {
+      "propertyNames": {
+        "minLength": 1,
+        "not": {
+          "enum": [
+            "AsyncCancelled",
+            "BeforeEnter",
+            "ConfirmAccepted",
+            "ConfirmRejected",
+            "Enter",
+            "Exit",
+            "IntervalCancelled",
+            "IntervalStarted",
+            "IntervalTriggered",
+            "OnFrame",
+            "PromptCancelled",
+            "PromptSubmitted",
+            "TimerCancelled",
+            "TimerCompleted",
+            "TimerStarted"
+          ]
+        }
+      },
+      "additionalProperties": { "$ref": "#/$defs/payloadContract" }
+    },
+    "outputContracts": {
+      "type": "object",
+      "propertyNames": { "minLength": 1 },
+      "additionalProperties": { "$ref": "#/$defs/payloadContract" }
+    },
+    "payloadContract": {
+      "type": "object",
+      "properties": { "payloadSchema": { "type": "object" } },
+      "additionalProperties": false
+    },
+    "input": {
+      "type": "object",
+      "properties": {
+        "schema": { "type": "object" },
+        "default": { "$ref": "#/$defs/jsonValue" },
+        "required": { "const": true }
+      },
+      "required": ["schema"],
+      "oneOf": [{ "required": ["default"] }, { "required": ["required"] }],
+      "additionalProperties": false
+    },
+    "valueReference": {
+      "type": "object",
+      "properties": {
+        "from": { "enum": ["input", "data", "payload"] },
+        "path": { "type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$" }
+      },
+      "required": ["from", "path"],
+      "additionalProperties": false
+    },
+    "condition": {
+      "type": "object",
+      "properties": {
+        "read": { "$ref": "#/$defs/valueReference" },
+        "equals": { "$ref": "#/$defs/jsonValue" }
+      },
+      "required": ["read", "equals"],
+      "additionalProperties": false
+    },
     "jsonValue": {
       "oneOf": [
         {
@@ -134,6 +218,7 @@
         "guardArgs": {
           "$ref": "#/$defs/jsonValue"
         },
+        "when": { "$ref": "#/$defs/condition" },
         "update": {
           "type": "string",
           "minLength": 1
@@ -153,9 +238,27 @@
         },
         "emitPayload": {
           "$ref": "#/$defs/jsonValue"
+        },
+        "emitPayloadFrom": {
+          "$ref": "#/$defs/valueReference"
         }
       },
       "allOf": [
+        {
+          "if": { "required": ["guardArgs"] },
+          "then": { "required": ["guard"] }
+        },
+        {
+          "if": { "required": ["updateArgs"] },
+          "then": { "required": ["update"] }
+        },
+        {
+          "if": { "required": ["emitPayloadFrom"] },
+          "then": {
+            "required": ["emit"],
+            "not": { "required": ["emitPayload"] }
+          }
+        },
         {
           "if": {
             "required": ["emitPayload"]

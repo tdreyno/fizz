@@ -55,7 +55,10 @@ const runtime = createRuntime(machine, Editing({ value: "" }), {
 objects or JSON Schema-compatible objects. Action and output keys are action
 **types**, not necessarily the property names in the action maps. State keys
 are state names (or keys in `states`). Selector keys are selector names.
-Selector and state schemas are descriptive metadata. Input metadata validates
+Selector and state schemas are descriptive metadata by default. A machine can
+set `validateStateData: true` to validate the initial state and each state
+transition under the runtime contract policy, before committing the transition.
+Input metadata validates
 the complete effective input object when a machine declares inputs: at runtime
 creation, on external updates, and before a change request is emitted. A
 machine without input declarations retains the previous descriptive-only input
@@ -70,12 +73,16 @@ explicitly and keep them in sync with the code. An omitted transition list is
 unknown, not an empty graph.
 
 Standard Schema validators must be synchronous. JSON Schema is metadata unless
-you provide `contractSchemaValidator(schema, value)` to the runtime; it must
+you provide `contractSchemaValidator(schema, value)` to the runtime or machine; it must
 return an array of `{ message }` issues, or `undefined` when valid. If an
 enabled JSON Schema has no validator, Fizz throws rather than silently accepting
 the payload. An invalid action is checked before its handler runs, and an
 invalid output before subscribers are notified. Schema transformations are not
 applied to payloads.
+
+The runtime option overrides a validator declared on the machine. Declarative
+machines supply a bundled JSON Schema validator and enable state-data
+validation automatically; see [Declarative machines](./declarative-machines.md).
 
 `contractViolation` accepts `"warn"`, `"error"`, or `"ignore"`. The default is
 `"warn"` outside production and `"ignore"` when `NODE_ENV` is `"production"`;

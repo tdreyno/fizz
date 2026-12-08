@@ -1,9 +1,14 @@
+import { Ajv2020 } from "ajv/dist/2020.js"
+
+import definitionSchema from "../schemas/declarative-machine-v1.schema.json" with { type: "json" }
 import type { Action, ActionBuilder } from "./action.js"
 import { action } from "./action.js"
 import type { CreatedMachineDefinition } from "./createMachine.js"
 import { createMachine } from "./createMachine.js"
 import { output } from "./effect.js"
-import type { MachineContract } from "./machineContract.js"
+import type { Input } from "./inputs.js"
+import { defineInput } from "./inputs.js"
+import type { ContractSchema, MachineContract } from "./machineContract.js"
 import type { BoundStateFn, State, StateReturn } from "./state.js"
 import { state } from "./state.js"
 
@@ -24,15 +29,30 @@ export type DeclarativeEffectReference = {
   args?: DeclarativeJsonValue
 }
 
+export type DeclarativeValueReference = {
+  from: "input" | "data" | "payload"
+  path: string
+}
+
+export type DeclarativeInputDefinition =
+  | { schema: DeclarativeJsonSchema; default: DeclarativeJsonValue }
+  | { schema: DeclarativeJsonSchema; required: true }
+
+export type DeclarativePayloadDeclarations =
+  | ReadonlyArray<string>
+  | Readonly<Record<string, { payloadSchema?: DeclarativeJsonSchema }>>
+
 export type DeclarativeTransitionDefinition = {
   target?: string
   guard?: string
   guardArgs?: DeclarativeJsonValue
+  when?: { read: DeclarativeValueReference; equals: DeclarativeJsonValue }
   update?: string
   updateArgs?: DeclarativeJsonValue
   effects?: ReadonlyArray<DeclarativeEffectReference>
   emit?: string
   emitPayload?: DeclarativeJsonValue
+  emitPayloadFrom?: DeclarativeValueReference
 }
 
 export type DeclarativeStateDefinition = {
@@ -47,8 +67,9 @@ export type DeclarativeMachineDefinition = {
   version?: number
   initialState: string
   initialData: DeclarativeJsonValue
-  actions: ReadonlyArray<string>
-  outputs?: ReadonlyArray<string>
+  inputs?: Readonly<Record<string, DeclarativeInputDefinition>>
+  actions: DeclarativePayloadDeclarations
+  outputs?: DeclarativePayloadDeclarations
   states: Readonly<Record<string, DeclarativeStateDefinition>>
 }
 
@@ -227,6 +248,48 @@ const cloneJsonValue = (value: unknown, path: string): DeclarativeJsonValue => {
 const hasOwn = (record: object, key: string): boolean =>
   Object.hasOwn(record, key)
 
+let schemaValidator: Ajv2020 | undefined
+
+const getSchemaValidator = (): Ajv2020 => {
+  schemaValidator ??= new Ajv2020({
+    addUsedSchema: false,
+    allErrors: true,
+    strict: false,
+  })
+  return schemaValidator
+}
+
+const compileJsonSchema = (schema: ContractSchema) => {
+  const validate = getSchemaValidator().compile(schema)
+  if ("$async" in validate && validate.$async === true) {
+    throw new Error("Declarative JSON Schemas must validate synchronously")
+  }
+  return validate
+}
+
+const validateJsonSchema = (schema: ContractSchema, value: unknown) => {
+  const validate = compileJsonSchema(schema)
+  return validate(value)
+    ? undefined
+    : (validate.errors ?? []).map(error => ({
+        message: `${error.instancePath || "/"} ${error.message ?? "invalid value"}`,
+      }))
+}
+
+const isNameArray = (
+  declarations: DeclarativePayloadDeclarations,
+): declarations is ReadonlyArray<string> => Array.isArray(declarations)
+
+const declarationNames = (declarations: DeclarativePayloadDeclarations) => {
+  if (isNameArray(declarations)) return declarations
+  if (!isPlainObject(declarations)) {
+    throw new TypeError(
+      "action and output declarations must be an array or object",
+    )
+  }
+  return Object.keys(declarations)
+}
+
 const assertNames = (
   names: ReadonlyArray<string>,
   path: string,
@@ -328,9 +391,9 @@ const validateDefinition = (
     throw new Error("states must be a non-empty object")
   }
 
-  assertNames(definition.actions, "actions", true)
+  assertNames(declarationNames(definition.actions), "actions", true)
   if (definition.outputs !== undefined) {
-    assertNames(definition.outputs, "outputs")
+    assertNames(declarationNames(definition.outputs), "outputs")
   }
 
   if (
@@ -342,8 +405,8 @@ const validateDefinition = (
     )
   }
 
-  const declaredActions = new Set(definition.actions)
-  const declaredOutputs = new Set(definition.outputs ?? [])
+  const declaredActions = new Set(declarationNames(definition.actions))
+  const declaredOutputs = new Set(declarationNames(definition.outputs ?? []))
 
   Object.entries(definition.states).forEach(([stateName, stateDefinition]) => {
     if (stateName.length === 0) {
@@ -452,10 +515,125 @@ const validateDefinition = (
       },
     )
   })
+
+  const validator = getSchemaValidator()
+  const validateMachineSchema = validator.compile(definitionSchema)
+  if (!validateMachineSchema(definition)) {
+    throw new Error(
+      `Invalid declarative definition: ${validator.errorsText(validateMachineSchema.errors)}`,
+    )
+  }
+
+  Object.entries(definition.states).forEach(([name, state]) => {
+    if (state.dataSchema) {
+      try {
+        compileJsonSchema(state.dataSchema)
+      } catch (error) {
+        throw new Error(`states.${name}.dataSchema: ${String(error)}`, {
+          cause: error,
+        })
+      }
+    }
+  })
+  for (const [kind, declarations] of [
+    ["actions", definition.actions],
+    ["outputs", definition.outputs ?? []],
+  ] as const) {
+    Object.entries(payloadSchemas(declarations)).forEach(([name, schema]) => {
+      try {
+        compileJsonSchema(schema)
+      } catch (error) {
+        throw new Error(`${kind}.${name}.payloadSchema: ${String(error)}`, {
+          cause: error,
+        })
+      }
+    })
+  }
+
+  const initialSchema = definition.states[definition.initialState]?.dataSchema
+  if (initialSchema) {
+    const errors = validateJsonSchema(initialSchema, definition.initialData)
+    if (errors?.length) {
+      throw new Error(
+        `initialData: ${errors.map(issue => issue.message).join(", ")}`,
+      )
+    }
+  }
+  Object.entries(definition.inputs ?? {}).forEach(([name, input]) => {
+    if ("default" in input) {
+      const errors = validateJsonSchema(input.schema, input.default)
+      if (errors?.length) {
+        throw new Error(
+          `inputs.${name}.default: ${errors.map(issue => issue.message).join(", ")}`,
+        )
+      }
+    } else {
+      compileJsonSchema(input.schema)
+    }
+  })
 }
 
 const createActionMap = (names: ReadonlyArray<string>) =>
   Object.fromEntries(names.map(name => [name, action(name)]))
+
+const payloadSchemas = (declarations: DeclarativePayloadDeclarations) =>
+  isNameArray(declarations)
+    ? {}
+    : Object.fromEntries(
+        Object.entries(declarations).flatMap(([name, contract]) =>
+          contract.payloadSchema === undefined
+            ? []
+            : [[name, contract.payloadSchema]],
+        ),
+      )
+
+const readReference = (
+  reference: DeclarativeValueReference,
+  sources: { input: Record<string, unknown>; data: unknown; payload: unknown },
+): unknown => {
+  let value: unknown = sources[reference.from]
+  for (const encoded of reference.path === ""
+    ? []
+    : reference.path.slice(1).split("/")) {
+    const key = encoded.replaceAll("~1", "/").replaceAll("~0", "~")
+    if (
+      typeof value !== "object" ||
+      value === null ||
+      (Array.isArray(value) && !/^(0|[1-9]\d*)$/.test(key)) ||
+      !Object.hasOwn(value, key)
+    ) {
+      throw new Error(`Missing ${reference.from} value at '${reference.path}'`)
+    }
+    value = (value as Record<string, unknown>)[key]
+  }
+  return value
+}
+
+const isJsonArray = (
+  value: DeclarativeJsonValue,
+): value is ReadonlyArray<DeclarativeJsonValue> => Array.isArray(value)
+
+const jsonEquals = (left: unknown, right: DeclarativeJsonValue): boolean => {
+  if (left === right) return true
+  if (isJsonArray(right)) {
+    return (
+      Array.isArray(left) &&
+      left.length === right.length &&
+      right.every((item, index) => jsonEquals(left[index], item))
+    )
+  }
+  if (right !== null && typeof right === "object") {
+    return (
+      isPlainObject(left) &&
+      Object.keys(left).length === Object.keys(right).length &&
+      Object.entries(right).every(
+        ([key, value]) =>
+          Object.hasOwn(left, key) && jsonEquals(left[key], value),
+      )
+    )
+  }
+  return false
+}
 
 const isStateReturnArray = (
   value: DeclarativeEffectReturn,
@@ -483,8 +661,22 @@ export const createDeclarativeMachine = (
     definition,
     "definition",
   ) as DeclarativeMachineDefinition
-  const actions = createActionMap(normalizedDefinition.actions)
-  const outputs = createActionMap(normalizedDefinition.outputs ?? [])
+  const actions = createActionMap(
+    declarationNames(normalizedDefinition.actions),
+  )
+  const outputs = createActionMap(
+    declarationNames(normalizedDefinition.outputs ?? []),
+  )
+  const inputs = Object.fromEntries(
+    Object.entries(normalizedDefinition.inputs ?? {}).map(
+      ([name, declaration]) => [
+        name,
+        "default" in declaration
+          ? defineInput(name, declaration.default)
+          : { ...defineInput(name, undefined), required: true },
+      ],
+    ),
+  ) as Record<string, Input<unknown>>
   const stateFactories = new Map<string, DeclarativeState>()
   const getStateFactory = (name: string): DeclarativeState => {
     const stateFactory = stateFactories.get(name)
@@ -506,6 +698,25 @@ export const createDeclarativeMachine = (
                 payload,
               }
 
+              const sources = {
+                input: Object.fromEntries(
+                  Object.entries(inputs).map(([name, input]) => [
+                    name,
+                    utils.getInput(input),
+                  ]),
+                ),
+                data,
+                payload,
+              }
+              if (
+                transition.when &&
+                !jsonEquals(
+                  readReference(transition.when.read, sources),
+                  transition.when.equals,
+                )
+              )
+                return undefined
+
               if (transition.guard !== undefined) {
                 const guard = getImplementation(
                   implementations.guards,
@@ -515,6 +726,11 @@ export const createDeclarativeMachine = (
                 )
                 if (!guard(context)) return undefined
               }
+
+              const emittedPayload =
+                transition.emitPayloadFrom === undefined
+                  ? transition.emitPayload
+                  : readReference(transition.emitPayloadFrom, sources)
 
               const nextData =
                 transition.update === undefined
@@ -552,9 +768,7 @@ export const createDeclarativeMachine = (
               })
 
               if (transition.emit !== undefined) {
-                results.push(
-                  output(action(transition.emit, transition.emitPayload)),
-                )
+                results.push(output(action(transition.emit, emittedPayload)))
               }
 
               return results
@@ -575,6 +789,21 @@ export const createDeclarativeMachine = (
   )
 
   const contract: MachineContract = {
+    ...(normalizedDefinition.inputs === undefined
+      ? {}
+      : {
+          input: {
+            type: "object",
+            properties: Object.fromEntries(
+              Object.entries(normalizedDefinition.inputs).map(
+                ([name, input]) => [name, input.schema],
+              ),
+            ),
+            required: Object.keys(normalizedDefinition.inputs),
+          },
+        }),
+    actions: payloadSchemas(normalizedDefinition.actions),
+    outputs: payloadSchemas(normalizedDefinition.outputs ?? []),
     states: Object.fromEntries(
       Object.entries(normalizedDefinition.states)
         .filter(
@@ -600,7 +829,10 @@ export const createDeclarativeMachine = (
   const machine = createMachine({
     actions,
     contract,
+    contractSchemaValidator: validateJsonSchema,
+    validateStateData: true,
     id: normalizedDefinition.id,
+    inputs: Object.values(inputs),
     ...(normalizedDefinition.name === undefined
       ? {}
       : { name: normalizedDefinition.name }),
