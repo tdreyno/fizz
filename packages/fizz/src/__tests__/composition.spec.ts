@@ -7,7 +7,7 @@ import {
   restoreComposition,
 } from "../composition.js"
 import { createMachine } from "../createMachine.js"
-import { output, resource } from "../effect.js"
+import { effect, output, resource } from "../effect.js"
 import { stateWithNested } from "../nested.js"
 import { createParallelMachine } from "../parallelMachine.js"
 import { createControlledTimerDriver } from "../runtime.js"
@@ -176,6 +176,131 @@ describe("composition connections", () => {
       composition.disconnect()
     },
   )
+
+  test.each([
+    ["isolate-branch", "receiver", 1],
+    ["isolate-branch", "effect", 1],
+    ["abort-drain", "receiver", 0],
+    ["abort-drain", "effect", 0],
+  ] as const)(
+    "uses %s policy when a connected %s fails",
+    async (queueFailurePolicy, failure, expectedCount) => {
+      const send = action("Send")
+      const notice = action("Notice")
+      const receive = action("Receive")
+      const error = new Error("receiver failed")
+      const skipped = jest.fn()
+      const Source = state<ReturnType<typeof send>>({
+        Send: () => output(notice()),
+      })
+      const Failing = state<ReturnType<typeof receive>>({
+        Receive: () => {
+          if (failure === "receiver") throw error
+          return [
+            effect("fail", undefined, () => {
+              throw error
+            }),
+            effect("dependent", undefined, skipped),
+          ]
+        },
+      })
+      const Healthy = state<ReturnType<typeof receive>, number>({
+        Receive: (count, _, { update }) => update(count + 1),
+      })
+      const composition = createComposition({
+        machines: {
+          source: createMachine({
+            actions: { send },
+            outputs: { notice },
+            initialState: Source(),
+            states: { Source },
+          }),
+          failing: createMachine({
+            actions: { receive },
+            initialState: Failing(),
+            states: { Failing },
+          }),
+          healthy: createMachine({
+            actions: { receive },
+            initialState: Healthy(0),
+            states: { Healthy },
+          }),
+        },
+        queueFailurePolicy,
+        connections: [
+          connect("source", notice, "failing", receive),
+          connect("source", notice, "healthy", receive),
+        ],
+      })
+      await composition.spawn("source", "source")
+      await composition.spawn("failing", "failing")
+      await composition.spawn("healthy", "healthy")
+
+      await expect(composition.run("source", send())).rejects.toBe(error)
+      expect(skipped).not.toHaveBeenCalled()
+      expect(composition.child("healthy").currentState().data).toBe(
+        expectedCount,
+      )
+      composition.disconnect()
+    },
+  )
+
+  test("notifies an asynchronously retained receiver after the source rejects", async () => {
+    const send = action("Send")
+    const notice = action("Notice")
+    const receive = action("Receive")
+    const error = new Error("receiver failed")
+    const gate = deferred<void>()
+    const notified = deferred<void>()
+    const Source = state<ReturnType<typeof send>>({
+      Send: () => output(notice()),
+    })
+    const Failing = state<ReturnType<typeof receive>>({
+      Receive: () => {
+        throw error
+      },
+    })
+    const Healthy = state<ReturnType<typeof receive>, number>({
+      Receive: async (count, _, { update }) => {
+        await gate.promise
+        return update(count + 1)
+      },
+    })
+    const composition = createComposition({
+      machines: {
+        source: createMachine({
+          actions: { send },
+          outputs: { notice },
+          initialState: Source(),
+          states: { Source },
+        }),
+        failing: createMachine({
+          actions: { receive },
+          initialState: Failing(),
+          states: { Failing },
+        }),
+        healthy: createMachine({
+          actions: { receive },
+          initialState: Healthy(0),
+          states: { Healthy },
+        }),
+      },
+      connections: [
+        connect("source", notice, "failing", receive),
+        connect("source", notice, "healthy", receive),
+      ],
+    })
+    await composition.spawn("source", "source")
+    await composition.spawn("failing", "failing")
+    await composition.spawn("healthy", "healthy")
+    composition.child("healthy").onContextChange(() => notified.resolve())
+
+    await expect(composition.run("source", send())).rejects.toBe(error)
+    gate.resolve()
+    await notified.promise
+    expect(composition.child("healthy").currentState().data).toBe(1)
+    composition.disconnect()
+  })
 
   test("keeps keyed child state across reorder and disconnects stopped children", async () => {
     const increment = action("Increment")

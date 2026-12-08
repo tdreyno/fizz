@@ -20,6 +20,7 @@ type RuntimeQueueProcessorOptions<Command> = {
   maxItemsPerDrain: number
   maxCausalDepth: number
   actionType: (command: Command) => string | undefined
+  isFailureBoundary?: (command: Command) => boolean
   queue: RuntimeQueueItem<Command>[]
   toQueueItems: (
     commands: Command[],
@@ -103,17 +104,42 @@ export const processRuntimeQueueHead = async <Command>(
       while (root.parent) {
         root = root.parent
       }
+      let failedBoundary: RuntimeQueueItem<Command> | undefined = head
+      while (
+        failedBoundary &&
+        !options.isFailureBoundary?.(failedBoundary.item)
+      ) {
+        failedBoundary = failedBoundary.parent
+      }
       const dropped: RuntimeQueueItem<Command>[] = []
       const retained: RuntimeQueueItem<Command>[] = []
       for (const queued of options.queue) {
         let ancestor = queued
+        let queuedBoundary: RuntimeQueueItem<Command> | undefined
+        let dependsOnFailedBoundary = false
         while (ancestor.parent) {
+          if (!queuedBoundary && options.isFailureBoundary?.(ancestor.item)) {
+            queuedBoundary = ancestor
+          }
+          if (ancestor === failedBoundary) dependsOnFailedBoundary = true
           ancestor = ancestor.parent
         }
+        let sharedBoundary = false
+        let failedAncestor = head.parent
+        while (failedAncestor && queuedBoundary) {
+          if (failedAncestor === queuedBoundary) sharedBoundary = true
+          failedAncestor = failedAncestor.parent
+        }
+        const independentRoute =
+          failedBoundary &&
+          queuedBoundary &&
+          queuedBoundary !== failedBoundary &&
+          !dependsOnFailedBoundary &&
+          !sharedBoundary
         if (
           options.failurePolicy === "abort-drain" ||
           drainLimitExceeded ||
-          ancestor === root
+          (ancestor === root && !independentRoute)
         ) {
           dropped.push(queued)
         } else {

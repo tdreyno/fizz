@@ -212,6 +212,11 @@ failure policy belong to the composition. Public output subscribers retain
 their normal isolated failure behavior. Existing nested and parallel machines
 retain their own child-runtime behavior and limits.
 
+When a forwarded action fails under `"isolate-branch"`, its remaining work is
+discarded, but independent connections from the same output can still run. The
+originating `run` still rejects with the failure. With `"abort-drain"`, all
+queued work is discarded instead.
+
 `composition.snapshot()` returns a plain composition snapshot with keys,
 registered definition names, and child runtime snapshots, not live runtimes.
 Capture it after awaiting outstanding operations. Restore using the same

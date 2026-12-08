@@ -38,6 +38,10 @@ start new branches and report errors through `onError` (default
 `console.error`). Public output subscribers remain isolated. Existing nested
 and parallel machines keep their independent child-runtime semantics.
 
+With `"isolate-branch"`, a failed forwarded action discards its remaining
+work but does not stop independent connections from the same output. The
+originating run still rejects. `"abort-drain"` discards all queued work.
+
 `composition.snapshot()` records ordered keys, definition names, and child
 snapshots only. Capture after awaiting work. `restoreComposition(options,
 snapshot)` uses registered definitions, validates child machine identity,

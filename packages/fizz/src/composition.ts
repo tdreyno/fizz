@@ -141,7 +141,12 @@ const disconnectChildren = (runtimes: ReadonlyArray<ChildRuntime>): void => {
 }
 
 type Command =
-  | { kind: "runtime"; runtime: ChildRuntime; command: RuntimeDebugCommand }
+  | {
+      kind: "runtime"
+      runtime: ChildRuntime
+      command: RuntimeDebugCommand
+      connectedDelivery?: true
+    }
   | { kind: "operation"; execute: () => Command[]; onFailure?: () => void }
 
 export type CompositionSnapshot = {
@@ -193,6 +198,7 @@ export const createComposition = <
   const dirty = new Map<ChildRuntime, RuntimeAction | undefined>()
   let processing = false
   let closed = false
+  let notifyRetainedRoutes = false
   let generated: Command[] | undefined
   let restoringOutputs: Command[] | undefined
 
@@ -232,6 +238,8 @@ export const createComposition = <
           item.kind === "runtime" && item.command.kind === "action"
             ? item.command.action.type
             : undefined,
+        isFailureBoundary: item =>
+          item.kind === "runtime" && item.connectedDelivery === true,
         executeCommand: item => {
           if (closed) throw new Error("Composition is disconnected")
           if (item.item.kind === "operation") return item.item.execute()
@@ -282,6 +290,10 @@ export const createComposition = <
         onQueueEmpty: () => {
           if (queue.length) return false
           processing = false
+          if (notifyRetainedRoutes) {
+            notifyRetainedRoutes = false
+            void Promise.resolve().then(notifyChanges).catch(bridge.report)
+          }
           return true
         },
         onRuntimeError: (item, error) => {
@@ -289,7 +301,20 @@ export const createComposition = <
             item.runtime[COMPOSITION_BRIDGE].failed(item.command, error)
           }
         },
-        onQueueFailure: failed => {
+        onQueueFailure: (failed, _error, _dropped, retained) => {
+          notifyRetainedRoutes ||= retained.some(item => {
+            let current: RuntimeQueueItem<Command> | undefined = item
+            while (current) {
+              if (
+                current.item.kind === "runtime" &&
+                current.item.connectedDelivery
+              ) {
+                return true
+              }
+              current = current.parent
+            }
+            return false
+          })
           let root = failed
           while (root.parent) root = root.parent
           if (root.item.kind === "operation") {
@@ -339,6 +364,7 @@ export const createComposition = <
                 kind: "runtime" as const,
                 runtime: target.runtime,
                 command: actionCommand(action),
+                connectedDelivery: true as const,
               },
             ]
           })
