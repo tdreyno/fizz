@@ -1,5 +1,26 @@
 # @tdreyno/fizz-react
 
+## 7.10.0
+
+### Minor Changes
+
+- c549cb4: Add controlled and uncontrolled machine inputs and synchronize React props with existing runtimes.
+
+### Patch Changes
+
+- Updated dependencies [c77ab54]
+- Updated dependencies [cb1f6a4]
+- Updated dependencies [c549cb4]
+- Updated dependencies [9eff3a0]
+- Updated dependencies [2078c49]
+- Updated dependencies [4456e08]
+- Updated dependencies [a5aff9e]
+- Updated dependencies [1079f2d]
+- Updated dependencies [d72a05d]
+- Updated dependencies [db63eb6]
+- Updated dependencies [4bd2c31]
+  - @tdreyno/fizz@8.23.0
+
 ## 7.9.0
 
 ### Minor Changes
