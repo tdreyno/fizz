@@ -11,6 +11,8 @@ export type {
   Enter,
   Exit,
   GetActionCreatorType,
+  InputChanged,
+  InputChangedPayload,
   IntervalCancelled,
   IntervalPayload,
   IntervalStarted,
@@ -32,6 +34,7 @@ export {
   confirmRejected,
   enter,
   exit,
+  inputChanged,
   intervalCancelled,
   intervalStarted,
   intervalTriggered,
@@ -48,7 +51,9 @@ export type {
   CompositionConnection,
   CompositionMachine,
   CompositionOptions,
+  CompositionRestoreOptions,
   CompositionSnapshot,
+  CompositionSpawnOptions,
 } from "./composition.js"
 export {
   connect,

@@ -20,6 +20,7 @@ export type ActiveTimer = {
   readonly handle: unknown
   readonly machine: IntervalMachine | TimerMachine
   readonly token: number
+  readonly startedAt?: number
 }
 
 export type ActiveFrame = {
@@ -89,12 +90,14 @@ export const startTimerOperation = <TimeoutId extends string>({
   const token = nextToken()
   const handle = timerDriver.start(delay, () => onElapsed(token))
   const machine = scheduleTimer(createTimerMachine(timeoutId), token)
+  const startedAt = timerDriver.now?.()
 
   timers.set(timeoutId, {
     delay,
     handle,
     machine,
     token,
+    ...(startedAt === undefined ? {} : { startedAt }),
   })
 }
 

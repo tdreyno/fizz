@@ -1,7 +1,7 @@
 import { jest } from "@jest/globals"
 import { z } from "zod"
 
-import { action, enter } from "../action.js"
+import { action, enter, inputChanged } from "../action.js"
 import { createMachine } from "../createMachine.js"
 import { state as fluentState } from "../fluent.js"
 import { defineInput } from "../inputs.js"
@@ -217,5 +217,35 @@ describe("machine inputs", () => {
     expect(runtime.context.getInput(open)).toBe(false)
     const duplicate = createMachine({ inputs: [open, open], states: { Ready } })
     expect(() => createRuntime(duplicate, Ready())).toThrow(/Duplicate input/)
+  })
+
+  test("announces effective input changes and preserves previous values", async () => {
+    const changed = jest.fn()
+    const Changing = state<ReturnType<typeof inputChanged>>(
+      {
+        InputChanged: (_, payload) => changed(payload),
+      },
+      { name: "Changing" },
+    )
+    const changingMachine = createMachine({
+      actions: { inputChanged },
+      inputs: [open],
+      states: { Changing },
+    })
+    const runtime = createRuntime(changingMachine, Changing(), {
+      inputs: { open: false },
+    })
+    await runtime.run(enter())
+    runtime.setInputs({ open: true })
+    await runtime.run(enter())
+    expect(changed).toHaveBeenCalledWith({
+      name: "open",
+      previous: false,
+      value: true,
+    })
+
+    runtime.setInputs({ open: true })
+    await runtime.run(enter())
+    expect(changed).toHaveBeenCalledTimes(1)
   })
 })

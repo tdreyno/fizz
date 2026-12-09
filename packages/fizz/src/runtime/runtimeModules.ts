@@ -53,6 +53,14 @@ export type RuntimeModuleSet = {
   disconnect: () => void
   effectHandlers: AsyncRuntimeEffectHandlerRegistry<RuntimeDebugCommand>
   getDiagnostics: () => RuntimeDiagnosticsSnapshot
+  getPendingTimers: () => Array<{
+    id: string
+    delay: number
+    remaining: number
+  }>
+  restoreTimers: (
+    timers: ReadonlyArray<{ id: string; delay: number; remaining: number }>,
+  ) => void
   prepareForGoBack: () => void
   prepareForTransition: (targetState: RuntimeState) => void
   flushAsync: RuntimeAsyncModule["flushAsync"]
@@ -236,6 +244,8 @@ export const createRuntimeModules = <OutputAction>(
       registryRegistration.unregister()
     },
     effectHandlers,
+    getPendingTimers: () => schedulingModule.getPendingTimers(),
+    restoreTimers: timers => schedulingModule.restoreTimers(timers),
     getDiagnostics: () => {
       const resources = resourceModule.getDiagnostics()
 

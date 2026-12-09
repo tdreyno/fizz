@@ -196,8 +196,11 @@ token, not a second token with the same name. `subscribeGuard(context => boolean
 { emitInitial? })` re-evaluates a pure guard on context updates and notifies on
 result changes. Route predicates get optional input-reader
 `utils` as their third argument; fluent guards receive it second. Guards execute
-on their next action, not automatically on input updates. Runtime snapshots do
-not include input values.
+on their next action, not automatically on input updates. Effective input
+changes also queue `InputChanged { name, value, previous }`; `InputChanged` is
+reserved and is never reported as unhandled. Restore applies snapshot inputs
+without announcing changes. Runtime snapshots include controlled/uncontrolled
+inputs and pending timeout timers unless opted out.
 
 ## Mental Model
 

@@ -10,6 +10,7 @@ import type {
   ConfirmRejected,
   Enter,
   GetActionCreatorType,
+  InputChanged,
   IntervalCancelled,
   IntervalPayload,
   IntervalStarted,
@@ -112,6 +113,7 @@ type ScheduledActions<
   | IntervalActions<IntervalId>
   | AsyncActions<AsyncId>
   | BrowserResolutionActions
+  | InputChanged
 
 type WithScheduledActions<
   Actions extends Action<string, unknown>,

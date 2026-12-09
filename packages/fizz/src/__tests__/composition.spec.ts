@@ -8,6 +8,7 @@ import {
 } from "../composition.js"
 import { createMachine } from "../createMachine.js"
 import { effect, output, resource } from "../effect.js"
+import { defineInput } from "../inputs.js"
 import { stateWithNested } from "../nested.js"
 import { createParallelMachine } from "../parallelMachine.js"
 import type { RuntimeDebugEvent } from "../runtime.js"
@@ -23,6 +24,7 @@ describe("composition connections", () => {
     const Source = state<ReturnType<typeof send>>({
       Send: (_, value) => output(sent(value)),
     })
+
     const Target = state<ReturnType<typeof receive>, string[]>({
       Receive: (data, value, { update }) => update([...data, value]),
     })
@@ -811,6 +813,27 @@ describe("composition connections", () => {
     expect(restored.child("b").currentState().data).toBe(11)
     composition.disconnect()
     restored.disconnect()
+  })
+})
+
+describe("composition per-instance inputs", () => {
+  test("binds independent inputs before enter", async () => {
+    const disabled = defineInput("disabled", false)
+    const Idle = state<Enter>({ Enter: () => undefined }, { name: "Idle" })
+    const machine = createMachine({
+      inputs: [disabled],
+      states: { Idle },
+    }).withInitialState(Idle())
+    const composition = createComposition({ machines: { button: machine } })
+    await composition.spawn("left", "button", {
+      inputs: { disabled: true },
+    })
+    await composition.spawn("right", "button", {
+      inputs: { disabled: false },
+    })
+    expect(composition.child("left").context.getInput(disabled)).toBe(true)
+    expect(composition.child("right").context.getInput(disabled)).toBe(false)
+    composition.disconnect()
   })
 })
 import { jest } from "@jest/globals"

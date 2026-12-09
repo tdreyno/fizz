@@ -53,6 +53,14 @@ export type RuntimeSchedulingModule = {
     id: string
     kind: "timeout" | "interval" | "frame"
   }>
+  getPendingTimers: () => Array<{
+    id: string
+    delay: number
+    remaining: number
+  }>
+  restoreTimers: (
+    timers: ReadonlyArray<{ id: string; delay: number; remaining: number }>,
+  ) => void
 }
 
 export const createRuntimeSchedulingModule = (options: {
@@ -65,6 +73,7 @@ export const createRuntimeSchedulingModule = (options: {
   let frame: ActiveFrame | undefined
   let timerCounter = 1
   const timers = new Map<string, ActiveTimer>()
+  let restoredTimers = new Map<string, { delay: number; remaining: number }>()
 
   const clearOperations = () => {
     clearScheduledOperations({
@@ -123,6 +132,10 @@ export const createRuntimeSchedulingModule = (options: {
   const handleStartTimer = <TimeoutId extends string>(
     data: StartTimerEffectData<TimeoutId>,
   ): RuntimeDebugCommand[] => {
+    const restored = restoredTimers.get(data.timeoutId)
+    const effectiveDelay =
+      restored?.delay === data.delay ? restored.remaining : data.delay
+    if (restored) restoredTimers.delete(data.timeoutId)
     const replacedTimer = timers.get(data.timeoutId)
 
     if (replacedTimer) {
@@ -141,7 +154,7 @@ export const createRuntimeSchedulingModule = (options: {
     })
 
     startTimerOperation({
-      delay: data.delay,
+      delay: effectiveDelay,
       nextToken: () => timerCounter++,
       onElapsed: async token => {
         const activeTimer = timers.get(data.timeoutId)
@@ -152,7 +165,7 @@ export const createRuntimeSchedulingModule = (options: {
 
         timers.delete(data.timeoutId)
         options.emitMonitor({
-          delay: data.delay,
+          delay: effectiveDelay,
           timeoutId: data.timeoutId,
           type: "timer-completed",
         })
@@ -164,7 +177,7 @@ export const createRuntimeSchedulingModule = (options: {
     })
 
     options.emitMonitor({
-      delay: data.delay,
+      delay: effectiveDelay,
       timeoutId: data.timeoutId,
       type: "timer-started",
     })
@@ -361,6 +374,14 @@ export const createRuntimeSchedulingModule = (options: {
   }
 
   return {
+    restoreTimers: timersToRestore => {
+      restoredTimers = new Map(
+        timersToRestore.map(timer => [
+          timer.id,
+          { delay: timer.delay, remaining: timer.remaining },
+        ]),
+      )
+    },
     clear: () => {
       emitCleanupEvents()
       clearOperations()
@@ -436,5 +457,23 @@ export const createRuntimeSchedulingModule = (options: {
           ]
         : []),
     ],
+    getPendingTimers: () =>
+      options.timerDriver.now === undefined
+        ? []
+        : [...timers.entries()].flatMap(([id, timer]) => {
+            if (timer.startedAt === undefined) return []
+            return [
+              {
+                id,
+                delay: timer.delay,
+                remaining: Math.max(
+                  0,
+                  timer.delay -
+                    (options.timerDriver.now?.() ?? timer.startedAt) +
+                    timer.startedAt,
+                ),
+              },
+            ]
+          }),
   }
 }

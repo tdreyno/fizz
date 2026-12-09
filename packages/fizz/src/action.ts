@@ -154,6 +154,16 @@ export type BeforeEnter = ActionCreatorType<typeof beforeEnter>
 export const enter = action("Enter")
 export type Enter = ActionCreatorType<typeof enter>
 
+export type InputChangedPayload = {
+  name: string
+  value: unknown
+  previous: unknown
+}
+
+export const inputChanged =
+  action("InputChanged").withPayload<InputChangedPayload>()
+export type InputChanged = ActionCreatorType<typeof inputChanged>
+
 export const exit = action("Exit")
 export type Exit = ActionCreatorType<typeof exit>
 

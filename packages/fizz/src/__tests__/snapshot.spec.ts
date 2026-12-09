@@ -2,6 +2,7 @@ import type { Enter } from "../action"
 import { action, enter } from "../action"
 import { createMachine } from "../createMachine"
 import { goBack, noop } from "../effect"
+import { defineInput } from "../inputs"
 import { createRuntime } from "../runtime"
 import {
   getSnapshot,
@@ -41,6 +42,32 @@ describe("getSnapshot", () => {
   const machine = createMachine({
     actions: { bump, next },
     states: { Active, Idle },
+  })
+
+  describe("runtime snapshot inputs", () => {
+    test("restores inputs without announcing and allows per-key rebinding", async () => {
+      const disabled = defineInput("disabled", false)
+      const Active = state<Enter>({}, { name: "Active" })
+      const machine = createMachine({
+        id: "snapshot-inputs",
+        inputs: [disabled],
+        states: { Active },
+      })
+      const runtime = createRuntime(machine, Active(), {
+        inputs: { disabled: true },
+      })
+      const snapshot = getSnapshot(runtime)
+      expect(snapshot.inputs).toEqual({
+        controlled: { disabled: true },
+        uncontrolled: { disabled: false },
+      })
+
+      const restored = await restoreRuntime(machine, snapshot, {
+        runLifecycle: false,
+        inputs: { disabled: false },
+      })
+      expect(restored.context.getInput(disabled)).toBe(false)
+    })
   })
 
   test("should capture the current state name and data", async () => {

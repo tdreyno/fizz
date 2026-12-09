@@ -1,4 +1,5 @@
 export interface RuntimeTimerDriver {
+  now?: () => number
   start: (delay: number, onElapsed: () => Promise<void> | void) => unknown
   startInterval: (
     delay: number,
@@ -12,6 +13,7 @@ export interface RuntimeTimerDriver {
 }
 
 export interface ControlledTimerDriver extends RuntimeTimerDriver {
+  now: () => number
   advanceBy: (ms: number) => Promise<void>
   advanceFrames: (count: number, frameMs?: number) => Promise<void>
   runAll: () => Promise<void>
@@ -52,6 +54,7 @@ export const createDefaultTimerDriver = (): RuntimeTimerDriver => {
   }
 
   return {
+    now: () => performance.now(),
     start: (delay, onElapsed) => ({
       handle: setTimeout(() => {
         void onElapsed()
@@ -123,6 +126,7 @@ export const createControlledTimerDriver = (): ControlledTimerDriver => {
   >()
 
   const driver: ControlledTimerDriver = {
+    now: () => now,
     start: (delay, onElapsed) => {
       const id = counter++
 

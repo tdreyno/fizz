@@ -2,6 +2,7 @@ import { enter } from "./action.js"
 import type { Context } from "./context.js"
 import type { MachineDefinition } from "./createMachine.js"
 import { SnapshotRestoreError } from "./errors.js"
+import type { InputValues } from "./inputs.js"
 import type { CreateRuntimeOptions, Runtime } from "./runtime.js"
 import { createRuntimeFromHistory } from "./runtime.js"
 import type { BoundStateFn, StateTransition } from "./state.js"
@@ -25,6 +26,13 @@ export interface RuntimeSnapshot {
   machineVersion?: number
   machineName?: string
   history: StateSnapshot[]
+  inputs?: InputSnapshot
+  timers?: Array<{ id: string; delay: number; remaining: number }>
+}
+
+export interface InputSnapshot {
+  controlled: Record<string, unknown>
+  uncontrolled: Record<string, unknown>
 }
 
 export interface GetSnapshotOptions {
@@ -33,6 +41,8 @@ export interface GetSnapshotOptions {
 
   /** Optional label stored on the snapshot for consumers. */
   machineName?: string
+  inputs?: false
+  timers?: false
 }
 
 const SNAPSHOT_VERSION = 1
@@ -54,6 +64,13 @@ type RuntimeLike = {
   context: Context
   machineId?: string | undefined
   machineVersion?: number | undefined
+  controlledInputs?: InputValues
+  uncontrolledInputs?: InputValues
+  getPendingTimers?: () => Array<{
+    id: string
+    delay: number
+    remaining: number
+  }>
 }
 
 const isRuntimeLike = (value: unknown): value is RuntimeLike =>
@@ -151,6 +168,20 @@ const snapshotFromRuntime = (
     ...(options?.machineName === undefined
       ? {}
       : { machineName: options.machineName }),
+    ...(options?.inputs === false
+      ? {}
+      : {
+          inputs: {
+            controlled: { ...(runtime.controlledInputs ?? {}) },
+            uncontrolled: { ...(runtime.uncontrolledInputs ?? {}) },
+          },
+        }),
+    ...(options?.timers === false || runtime.getPendingTimers === undefined
+      ? {}
+      : (() => {
+          const timers = runtime.getPendingTimers()
+          return timers.length === 0 ? {} : { timers }
+        })()),
     history: capped.map(toStateSnapshot),
     version: SNAPSHOT_VERSION,
   }
@@ -170,6 +201,9 @@ export const getSnapshot = (
 export interface RestoreRuntimeOptions extends CreateRuntimeOptions {
   /** Re-run the restored state's enter lifecycle. Defaults to true. */
   runLifecycle?: boolean
+  /** Replace recorded controlled input bindings key by key. */
+  inputs?: InputValues
+  timers?: false
 }
 
 type AnyBoundStateFn = BoundStateFn<string, any, any>
@@ -340,7 +374,32 @@ export const restoreRuntime = async (
   assertRestorableSnapshot(snapshot)
   assertSnapshotMachine(machine, snapshot)
 
-  const { runLifecycle = true, ...runtimeOptions } = options ?? {}
+  const {
+    runLifecycle = true,
+    inputs: reboundInputs,
+    timers: restoreTimers,
+    ...runtimeOptions
+  } = options ?? {}
+
+  if (
+    snapshot.inputs !== undefined &&
+    (typeof snapshot.inputs !== "object" ||
+      snapshot.inputs === null ||
+      typeof snapshot.inputs.controlled !== "object" ||
+      snapshot.inputs.controlled === null ||
+      Array.isArray(snapshot.inputs.controlled) ||
+      typeof snapshot.inputs.uncontrolled !== "object" ||
+      snapshot.inputs.uncontrolled === null ||
+      Array.isArray(snapshot.inputs.uncontrolled))
+  ) {
+    throw new SnapshotRestoreError("Snapshot inputs are malformed.")
+  }
+
+  const recordedInputs = snapshot.inputs
+  const controlled = recordedInputs
+    ? { ...recordedInputs.controlled, ...(reboundInputs ?? {}) }
+    : (reboundInputs ?? options?.inputs)
+  const uncontrolled = recordedInputs?.uncontrolled
 
   const history = snapshot.history.map(entry =>
     rebuildTransition(machine.states, entry),
@@ -351,6 +410,34 @@ export const restoreRuntime = async (
     history as Array<ReturnType<AnyBoundStateFn>>,
     runtimeOptions,
   )
+
+  if (recordedInputs || reboundInputs) {
+    runtime.restoreInputs(
+      controlled ?? {},
+      uncontrolled ?? runtime.uncontrolledInputs,
+    )
+  }
+
+  if (snapshot.timers !== undefined && restoreTimers !== false) {
+    if (
+      !Array.isArray(snapshot.timers) ||
+      snapshot.timers.some(
+        timer =>
+          typeof timer !== "object" ||
+          timer === null ||
+          typeof timer.id !== "string" ||
+          typeof timer.delay !== "number" ||
+          !Number.isFinite(timer.delay) ||
+          timer.delay < 0 ||
+          typeof timer.remaining !== "number" ||
+          !Number.isFinite(timer.remaining) ||
+          timer.remaining < 0,
+      )
+    ) {
+      throw new SnapshotRestoreError("Snapshot timers are malformed.")
+    }
+    runtime.restoreTimers(snapshot.timers)
+  }
 
   if (runLifecycle) {
     await runtime.run(enter())
@@ -418,6 +505,34 @@ const assertParsedSnapshot = (parsed: unknown): RuntimeSnapshot => {
       "Snapshot history entries require a string name and an " +
         '"append" or "update" mode.',
     )
+  }
+
+  if (
+    candidate.inputs !== undefined &&
+    (typeof candidate.inputs !== "object" ||
+      candidate.inputs === null ||
+      typeof candidate.inputs.controlled !== "object" ||
+      candidate.inputs.controlled === null ||
+      Array.isArray(candidate.inputs.controlled) ||
+      typeof candidate.inputs.uncontrolled !== "object" ||
+      candidate.inputs.uncontrolled === null ||
+      Array.isArray(candidate.inputs.uncontrolled))
+  ) {
+    throw new SnapshotRestoreError("Snapshot inputs are malformed.")
+  }
+  if (
+    candidate.timers !== undefined &&
+    (!Array.isArray(candidate.timers) ||
+      candidate.timers.some(
+        timer =>
+          typeof timer !== "object" ||
+          timer === null ||
+          typeof timer.id !== "string" ||
+          typeof timer.delay !== "number" ||
+          typeof timer.remaining !== "number",
+      ))
+  ) {
+    throw new SnapshotRestoreError("Snapshot timers are malformed.")
   }
 
   return candidate as RuntimeSnapshot

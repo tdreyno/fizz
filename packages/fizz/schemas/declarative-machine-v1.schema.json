@@ -74,6 +74,7 @@
             "ConfirmRejected",
             "Enter",
             "Exit",
+            "InputChanged",
             "IntervalCancelled",
             "IntervalStarted",
             "IntervalTriggered",
@@ -108,6 +109,7 @@
             "ConfirmRejected",
             "Enter",
             "Exit",
+            "InputChanged",
             "IntervalCancelled",
             "IntervalStarted",
             "IntervalTriggered",
@@ -194,6 +196,33 @@
       "properties": {
         "dataSchema": {
           "type": "object"
+        },
+        "entry": { "$ref": "#/$defs/transition" },
+        "exit": { "$ref": "#/$defs/transition" },
+        "after": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/transition" },
+              {
+                "type": "object",
+                "required": ["delay"],
+                "properties": {
+                  "delay": {
+                    "oneOf": [
+                      { "type": "number", "minimum": 0 },
+                      { "$ref": "#/$defs/valueReference" }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "onInput": {
+          "type": "object",
+          "propertyNames": { "minLength": 1 },
+          "additionalProperties": { "$ref": "#/$defs/transition" }
         },
         "on": {
           "type": "object",
