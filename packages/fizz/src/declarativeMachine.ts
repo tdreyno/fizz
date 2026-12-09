@@ -466,34 +466,9 @@ const validateDefinition = (
           )
         }
 
-        if (stateDefinition.exit !== undefined) {
-          if (
-            stateDefinition.exit.target !== undefined ||
-            stateDefinition.exit.update !== undefined
-          ) {
-            throw new Error(
-              `states.${stateName}.exit cannot declare target or update`,
-            )
-          }
+        if (Object.hasOwn(transition, "delay")) {
+          throw new Error(`${path}.delay is only valid on after transitions`)
         }
-
-        Object.entries(stateDefinition.onInput ?? {}).forEach(
-          ([inputName, transition]) => {
-            if (
-              definition.inputs === undefined ||
-              !Object.hasOwn(definition.inputs, inputName)
-            ) {
-              throw new Error(
-                `states.${stateName}.onInput.${inputName} references unknown input '${inputName}'`,
-              )
-            }
-            if (!isPlainObject(transition)) {
-              throw new Error(
-                `states.${stateName}.onInput.${inputName} must be an object`,
-              )
-            }
-          },
-        )
 
         validateNamedImplementation(
           transition.guard,
@@ -552,6 +527,33 @@ const validateDefinition = (
             "effect",
           )
         })
+      },
+    )
+
+    if (
+      stateDefinition.exit?.target !== undefined ||
+      stateDefinition.exit?.update !== undefined
+    ) {
+      throw new Error(
+        `states.${stateName}.exit cannot declare target or update`,
+      )
+    }
+
+    Object.entries(stateDefinition.onInput ?? {}).forEach(
+      ([inputName, transition]) => {
+        if (
+          definition.inputs === undefined ||
+          !Object.hasOwn(definition.inputs, inputName)
+        ) {
+          throw new Error(
+            `states.${stateName}.onInput.${inputName} references unknown input '${inputName}'`,
+          )
+        }
+        if (!isPlainObject(transition)) {
+          throw new Error(
+            `states.${stateName}.onInput.${inputName} must be an object`,
+          )
+        }
       },
     )
   })

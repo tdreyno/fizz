@@ -1,11 +1,11 @@
 import type { Action } from "../action.js"
-import { action } from "../action.js"
+import { action, enter } from "../action.js"
 import { createMachine } from "../createMachine.js"
 import type { DeclarativeJsonValue } from "../declarativeMachine.js"
 import { createDeclarativeMachine } from "../declarativeMachine.js"
 import { effect, output } from "../effect.js"
 import { describeMachine } from "../machineContract.js"
-import { createRuntime } from "../runtime.js"
+import { createControlledTimerDriver, createRuntime } from "../runtime.js"
 import type { BoundStateFn } from "../state.js"
 import { state } from "../state.js"
 
@@ -270,6 +270,165 @@ describe("declarative machines", () => {
         actions: ["Enter"],
       }),
     ).toThrow("actions[0] uses reserved Fizz runtime action 'Enter'")
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        actions: ["InputChanged"],
+      }),
+    ).toThrow("actions[0] uses reserved Fizz runtime action 'InputChanged'")
+  })
+
+  test("runs entry and exit lifecycle transitions", async () => {
+    const go = action("Go")
+    const entered = action("Entered")
+    const exited = action("Exited")
+    const events: string[] = []
+    const machine = createDeclarativeMachine(
+      {
+        actions: ["Go"],
+        formatVersion: 1,
+        id: "lifecycle",
+        initialData: { count: 0 },
+        initialState: "waiting",
+        outputs: ["Entered", "Exited"],
+        states: {
+          done: {},
+          waiting: {
+            entry: {
+              effects: [{ name: "record" }],
+              emit: "Entered",
+              emitPayloadFrom: { from: "data", path: "/count" },
+              update: "increment",
+            },
+            exit: { emit: "Exited" },
+            on: { Go: { target: "done" } },
+          },
+        },
+      },
+      {
+        effects: {
+          record: () => effect("record", undefined, () => events.push("entry")),
+        },
+        updates: {
+          increment: ({ data }) => ({
+            count: (data as { count: number }).count + 1,
+          }),
+        },
+      },
+    )
+    const runtime = createRuntime(machine, machine.initialState)
+    const outputs: string[] = []
+    runtime.onOutput(output => outputs.push(output.type))
+
+    await runtime.run(enter())
+    await runtime.run(go())
+
+    expect(runtime.currentState().name).toBe("done")
+    expect(events).toEqual(["entry"])
+    expect(outputs).toEqual([entered.type, exited.type])
+  })
+
+  test("runs static and input-delayed after transitions", async () => {
+    const driver = createControlledTimerDriver()
+    const machine = createDeclarativeMachine({
+      actions: [],
+      formatVersion: 1,
+      id: "after",
+      initialData: null,
+      initialState: "waiting",
+      inputs: {
+        holdDelay: { schema: { type: "number" }, default: 5 },
+      },
+      outputs: ["Brief"],
+      states: {
+        done: {},
+        waiting: {
+          after: [
+            { delay: 2, emit: "Brief" },
+            {
+              delay: { from: "input", path: "/holdDelay" },
+              target: "done",
+            },
+          ],
+        },
+      },
+    })
+    const runtime = createRuntime(machine, machine.initialState, {
+      timerDriver: driver,
+    })
+    const outputs: string[] = []
+    runtime.onOutput(output => outputs.push(output.type))
+
+    await runtime.run(enter())
+    await driver.advanceBy(2)
+    expect(runtime.currentState().name).toBe("waiting")
+    expect(outputs).toEqual(["Brief"])
+    await driver.advanceBy(3)
+    expect(runtime.currentState().name).toBe("done")
+  })
+
+  test("routes input changes through matching declarative handlers", async () => {
+    const machine = createDeclarativeMachine({
+      actions: [],
+      formatVersion: 1,
+      id: "input-lifecycle",
+      initialData: null,
+      initialState: "waiting",
+      inputs: {
+        disabled: { schema: { type: "boolean" }, default: false },
+        label: { schema: { type: "string" }, default: "" },
+      },
+      outputs: ["LabelChanged"],
+      states: {
+        disabled: {},
+        waiting: {
+          onInput: {
+            disabled: {
+              target: "disabled",
+              when: {
+                read: { from: "payload", path: "/value" },
+                equals: true,
+              },
+            },
+            label: {
+              emit: "LabelChanged",
+              emitPayloadFrom: { from: "payload", path: "/value" },
+            },
+          },
+        },
+      },
+    })
+    const runtime = createRuntime(machine, machine.initialState)
+    const outputs: unknown[] = []
+    runtime.onOutput(output => outputs.push(output.payload))
+
+    runtime.setInputs({ label: "Save" })
+    await runtime.run(enter())
+    expect(outputs).toEqual(["Save"])
+    runtime.setInputs({ disabled: true })
+    await runtime.run(enter())
+    expect(runtime.currentState().name).toBe("disabled")
+  })
+
+  test("validates lifecycle transition constraints and input names", () => {
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        states: {
+          ...definition.states,
+          idle: { exit: { target: "pressing" } },
+        },
+      }),
+    ).toThrow("states.idle.exit cannot declare target or update")
+    expect(() =>
+      createDeclarativeMachine({
+        ...definition,
+        states: {
+          ...definition.states,
+          idle: { onInput: { missing: {} } },
+        },
+      }),
+    ).toThrow("states.idle.onInput.missing references unknown input 'missing'")
   })
 
   test("rejects definition values that are not JSON serializable", () => {
