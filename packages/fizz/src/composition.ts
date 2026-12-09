@@ -1,5 +1,6 @@
 import type { Action } from "./action.js"
 import { enter } from "./action.js"
+import type { InputValues } from "./inputs.js"
 import type { CreateRuntimeOptions, Runtime } from "./runtime.js"
 import { createRuntime, createRuntimeFromHistory } from "./runtime.js"
 import type {
@@ -176,6 +177,15 @@ export type CompositionOptions<
     | "queueFailurePolicy"
   >
   onError?: (error: unknown) => void
+  concurrency?: "serial" | "per-child"
+}
+
+export type CompositionSpawnOptions = {
+  inputs?: InputValues
+}
+
+export type CompositionRestoreOptions = {
+  inputs?: Readonly<Record<string, InputValues>>
 }
 
 export const createComposition = <
@@ -190,6 +200,14 @@ export const createComposition = <
     if (value !== undefined && (!Number.isSafeInteger(value) || value < 1)) {
       throw new RangeError(`${name} must be a positive safe integer`)
     }
+  }
+  if (
+    options.concurrency === "per-child" &&
+    (options.queueFailurePolicy ?? "isolate-branch") !== "isolate-branch"
+  ) {
+    throw new Error(
+      'Per-child concurrency requires queueFailurePolicy "isolate-branch"',
+    )
   }
   const children = new Map<string, Child>()
   const keys = new Map<CompositionRuntime, string>()
@@ -214,11 +232,38 @@ export const createComposition = <
     RuntimeQueueItem<Command>,
     RuntimeDispatchObservation
   >()
+  const lanes = new Map<ChildRuntime, Promise<void>>()
   const enqueue = (
     command: Command,
     observation?: RuntimeDispatchObservation,
   ): Promise<void> => {
     if (closed) return Promise.reject(new Error("Composition is disconnected"))
+    if (options.concurrency === "per-child" && command.kind === "runtime") {
+      if (!keys.has(command.runtime)) {
+        return Promise.reject(new Error("Composition child is stopped"))
+      }
+      const previous = lanes.get(command.runtime) ?? Promise.resolve()
+      const run = previous
+        .catch(() => undefined)
+        .then(async () => {
+          dirty.set(
+            command.runtime,
+            command.command.kind === "action"
+              ? command.command.action
+              : dirty.get(command.runtime),
+          )
+          await command.runtime[COMPOSITION_BRIDGE].run(
+            command.command,
+            observation,
+            undefined,
+          )
+        })
+      lanes.set(command.runtime, run)
+      void run.finally(() => {
+        if (lanes.get(command.runtime) === run) lanes.delete(command.runtime)
+      })
+      return run.then(() => notifyChanges())
+    }
     const promise = new Promise<void>((resolve, reject) => {
       const item = createQueueItem(command, resolve, reject)
       if (observation) {
@@ -371,20 +416,28 @@ export const createComposition = <
         kind: "operation",
         execute: () => {
           if (keys.get(runtime) !== source || source === undefined) return []
-          return matching.flatMap(connection => {
+          return matching.reduce<Command[]>((commands, connection) => {
             const target = children.get(connection.target)
-            if (!target) return []
-            const action = connection.route(value)
-            if (!action) return []
-            return [
-              {
-                kind: "runtime" as const,
+            if (!target) return commands
+            try {
+              const action = connection.route(value)
+              if (!action) return commands
+              commands.push({
+                kind: "runtime",
                 runtime: target.runtime,
                 command: actionCommand(action),
-                connectedDelivery: true as const,
-              },
-            ]
-          })
+                connectedDelivery: true,
+              })
+            } catch (error) {
+              commands.push({
+                kind: "operation",
+                execute: () => {
+                  throw error
+                },
+              })
+            }
+            return commands
+          }, [])
         },
       }
       if (generated) {
@@ -404,6 +457,7 @@ export const createComposition = <
     key: string,
     definition: keyof Machines & string,
     snapshot?: RuntimeSnapshot,
+    spawnOptions?: CompositionSpawnOptions,
   ): ChildRuntime => {
     if (children.has(key)) throw new Error(`Duplicate child "${key}"`)
     const machine = options.machines[definition]
@@ -426,29 +480,49 @@ export const createComposition = <
     const initialData: unknown = initial.data
     const freshInitial = initialState(initialData) as RuntimeState
     freshInitial.mode = initial.mode
+    const childOptions = spawnOptions?.inputs
+      ? {
+          ...options.childOptions,
+          inputs: {
+            ...options.childOptions?.inputs,
+            ...spawnOptions.inputs,
+          },
+        }
+      : options.childOptions
     const runtime: ChildRuntime = snapshot
       ? (createRuntimeFromHistory(
           machine,
           rebuildSnapshotHistory(machine.states, snapshot) as RuntimeState[],
-          options.childOptions,
+          childOptions,
         ) as ChildRuntime)
-      : (createRuntime(
-          machine,
-          freshInitial,
-          options.childOptions,
-        ) as ChildRuntime)
+      : (createRuntime(machine, freshInitial, childOptions) as ChildRuntime)
+    if (snapshot?.inputs) {
+      runtime.restoreInputs(
+        {
+          ...snapshot.inputs.controlled,
+          ...spawnOptions?.inputs,
+        },
+        snapshot.inputs.uncontrolled,
+      )
+    } else if (spawnOptions?.inputs) {
+      runtime.setInputs(spawnOptions.inputs)
+    }
     runtime[COMPOSITION_BRIDGE].attach(bridge)
     children.set(key, { definition, runtime })
     keys.set(runtime, key)
     return runtime
   }
 
-  const spawn = (key: string, definition: keyof Machines & string) => {
+  const spawn = (
+    key: string,
+    definition: keyof Machines & string,
+    spawnOptions?: CompositionSpawnOptions,
+  ) => {
     let runtime: ChildRuntime | undefined
     return enqueue({
       kind: "operation",
       execute: () => {
-        runtime = createChild(key, definition)
+        runtime = createChild(key, definition, undefined, spawnOptions)
         return [{ kind: "runtime", runtime, command: actionCommand(enter()) }]
       },
       onFailure: () => {
@@ -463,7 +537,10 @@ export const createComposition = <
     return found.runtime
   }
 
-  const restore = (snapshot: CompositionSnapshot) => {
+  const restore = (
+    snapshot: CompositionSnapshot,
+    restoreOptions?: CompositionRestoreOptions,
+  ) => {
     const created: ChildRuntime[] = []
     return enqueue({
       kind: "operation",
@@ -473,6 +550,20 @@ export const createComposition = <
         if (snapshot.version !== 1 || !Array.isArray(snapshot.children)) {
           throw new Error("Invalid composition snapshot")
         }
+        const childKeys = new Set(
+          snapshot.children.map(entry =>
+            typeof entry === "object" &&
+            entry !== null &&
+            typeof entry.key === "string"
+              ? entry.key
+              : "",
+          ),
+        )
+        Object.keys(restoreOptions?.inputs ?? {}).forEach(key => {
+          if (!childKeys.has(key)) {
+            throw new Error(`Unknown composition child "${key}"`)
+          }
+        })
         snapshot.children.forEach(entry => {
           if (
             typeof entry !== "object" ||
@@ -485,7 +576,22 @@ export const createComposition = <
           ) {
             throw new Error("Invalid composition child snapshot")
           }
-          created.push(createChild(entry.key, entry.definition, entry.snapshot))
+          if (
+            restoreOptions?.inputs &&
+            !Object.hasOwn(restoreOptions.inputs, entry.key)
+          ) {
+            // Unknown keys are rejected after validating child entries.
+          }
+          created.push(
+            createChild(
+              entry.key,
+              entry.definition,
+              entry.snapshot,
+              restoreOptions?.inputs?.[entry.key] === undefined
+                ? undefined
+                : { inputs: restoreOptions.inputs[entry.key]! },
+            ),
+          )
         })
         restoringOutputs = []
         return [
@@ -585,10 +691,11 @@ export const restoreComposition = async <
 >(
   options: CompositionOptions<Machines>,
   snapshot: CompositionSnapshot,
+  restoreOptions?: CompositionRestoreOptions,
 ) => {
   const composition = createComposition(options)
   try {
-    await composition.restore(snapshot)
+    await composition.restore(snapshot, restoreOptions)
     return composition
   } catch (error) {
     composition.disconnect()

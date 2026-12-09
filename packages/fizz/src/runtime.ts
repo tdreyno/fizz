@@ -1,4 +1,4 @@
-import { beforeEnter, enter, exit } from "./action.js"
+import { beforeEnter, enter, exit, inputChanged } from "./action.js"
 import type {
   RuntimeBrowserDriver,
   RuntimeDomQueryScope,
@@ -205,6 +205,7 @@ const LIFECYCLE_ACTION_TYPES = new Set<string>([
   beforeEnter.type,
   enter.type,
   exit.type,
+  inputChanged.type,
 ])
 type RuntimeActionMap = {
   [key: string]: (...args: Array<any>) => RuntimeAction
@@ -624,6 +625,20 @@ export class Runtime<
     return this.#controlledInputs
   }
 
+  get uncontrolledInputs(): InputValues {
+    return this.#uncontrolledInputs
+  }
+
+  getPendingTimers(): Array<{ id: string; delay: number; remaining: number }> {
+    return this.#modules.getPendingTimers()
+  }
+
+  restoreTimers(
+    timers: ReadonlyArray<{ id: string; delay: number; remaining: number }>,
+  ): void {
+    this.#modules.restoreTimers(timers)
+  }
+
   previewInputs(inputs: InputValues): InputValues {
     return { ...this.#uncontrolledInputs, ...inputs }
   }
@@ -635,6 +650,14 @@ export class Runtime<
 
   replaceInputs(inputs: InputValues): void {
     this.#applyInputs(inputs, true, true)
+  }
+
+  restoreInputs(controlled: InputValues, uncontrolled: InputValues): void {
+    Object.keys(controlled).forEach(name => this.#assertInput(name))
+    Object.keys(uncontrolled).forEach(name => this.#assertInput(name))
+    this.#controlledInputs = { ...controlled }
+    this.#uncontrolledInputs = { ...uncontrolled }
+    setContextInputs(this.context, { ...uncontrolled, ...controlled })
   }
 
   onInputChange<Value>(
@@ -653,11 +676,15 @@ export class Runtime<
     this.#assertInputToken(input)
     this.#validateInputs({ ...this.context.inputs, [input.name]: value })
     if (!Object.hasOwn(this.#controlledInputs, input.name)) {
+      const previous = this.context.inputs[input.name]
       const next = { ...this.#uncontrolledInputs, [input.name]: value }
       const effective = { ...next, ...this.#controlledInputs }
       this.#uncontrolledInputs = next
       setContextInputs(this.context, effective)
-      if (!this.#executingItem) this.#contextDidChange()
+      if (!Object.is(previous, value)) {
+        if (!this.#executingItem) this.#contextDidChange()
+        this.#announceInputChange({ name: input.name, value, previous })
+      }
     }
     this.#inputListeners.get(input.name)?.forEach(listener => listener(value))
   }
@@ -666,6 +693,12 @@ export class Runtime<
     if (!this.#inputDefinitions.has(name)) {
       throw new Error(`Input "${name}" is not declared`)
     }
+  }
+
+  #announceInputChange(payload: Parameters<typeof inputChanged>[0]): void {
+    const action = inputChanged(payload)
+    if (this.currentState()[STATE_ACTION_MATCHER]?.(action) !== true) return
+    void this.run(action)
   }
 
   #assertInputToken(input: Input<unknown>): void {
@@ -706,7 +739,35 @@ export class Runtime<
     this.#controlledInputs = controlled
     if (changed) {
       setContextInputs(this.context, effective)
-      if (notify) this.#contextDidChange()
+      if (notify) {
+        this.#contextDidChange()
+        Object.keys(effective).forEach(name => {
+          if (
+            !Object.is(previous[name], effective[name]) &&
+            (!replace ||
+              Object.hasOwn(inputs, name) ||
+              !Object.hasOwn(previous, name))
+          ) {
+            this.#announceInputChange({
+              name,
+              value: effective[name],
+              previous: previous[name],
+            })
+          }
+        })
+        Object.keys(previous).forEach(name => {
+          if (
+            !Object.hasOwn(effective, name) &&
+            !Object.is(previous[name], effective[name])
+          ) {
+            this.#announceInputChange({
+              name,
+              value: undefined,
+              previous: previous[name],
+            })
+          }
+        })
+      }
     }
   }
 
@@ -1084,17 +1145,24 @@ export class Runtime<
     action: RuntimeAction,
     observation?: RuntimeDispatchObservation,
   ): Promise<void> {
+    return this.#enqueueCommand(toRuntimeCommand(action), observation)
+  }
+
+  #enqueueCommand(
+    command: RuntimeDebugCommand,
+    observation?: RuntimeDispatchObservation,
+  ): Promise<void> {
     const promise = new Promise<void>((resolve, reject) => {
-      const item = createQueueItem(toRuntimeCommand(action), resolve, reject)
+      const item = createQueueItem(command, resolve, reject)
       if (observation) {
         observation.branch = item.branch
         this.#dispatches.set(item, observation)
       }
       this.#queue.push(item)
 
-      if (this.#monitors.size > 0) {
+      if (this.#monitors.size > 0 && command.kind === "action") {
         this.#emitMonitor({
-          action,
+          action: command.action,
           queueSize: this.#queue.length,
           type: "action-enqueued",
         })
@@ -1157,6 +1225,21 @@ export class Runtime<
       this.#compositionBranch = branch
       try {
         return this.#executeCommand(command)
+      } finally {
+        this.#compositionDispatch = undefined
+        this.#compositionBranch = previousBranch
+      }
+    },
+    run: async (
+      command: RuntimeDebugCommand,
+      observation?: RuntimeDispatchObservation,
+      branch?: RuntimeQueueBranch,
+    ) => {
+      const previousBranch = this.#compositionBranch
+      this.#compositionDispatch = observation
+      this.#compositionBranch = branch
+      try {
+        await this.#enqueueCommand(command, observation)
       } finally {
         this.#compositionDispatch = undefined
         this.#compositionBranch = previousBranch

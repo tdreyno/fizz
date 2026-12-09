@@ -5,7 +5,7 @@ import type { Action, ActionBuilder } from "./action.js"
 import { action } from "./action.js"
 import type { CreatedMachineDefinition } from "./createMachine.js"
 import { createMachine } from "./createMachine.js"
-import { output } from "./effect.js"
+import { output, startTimer } from "./effect.js"
 import type { Input } from "./inputs.js"
 import { defineInput } from "./inputs.js"
 import type { ContractSchema, MachineContract } from "./machineContract.js"
@@ -58,6 +58,14 @@ export type DeclarativeTransitionDefinition = {
 export type DeclarativeStateDefinition = {
   dataSchema?: DeclarativeJsonSchema
   on?: Readonly<Record<string, DeclarativeTransitionDefinition>>
+  entry?: DeclarativeTransitionDefinition
+  exit?: DeclarativeTransitionDefinition
+  after?: ReadonlyArray<
+    DeclarativeTransitionDefinition & {
+      delay: number | DeclarativeValueReference
+    }
+  >
+  onInput?: Readonly<Record<string, DeclarativeTransitionDefinition>>
 }
 
 export type DeclarativeMachineDefinition = {
@@ -125,6 +133,7 @@ const reservedActionNames = new Set([
   "ConfirmRejected",
   "Enter",
   "Exit",
+  "InputChanged",
   "IntervalCancelled",
   "IntervalStarted",
   "IntervalTriggered",
@@ -248,23 +257,25 @@ const cloneJsonValue = (value: unknown, path: string): DeclarativeJsonValue => {
 const hasOwn = (record: object, key: string): boolean =>
   Object.hasOwn(record, key)
 
-let schemaValidator: Ajv2020 | undefined
+const schemaValidators = new WeakMap<object, ReturnType<Ajv2020["compile"]>>()
 
-const getSchemaValidator = (): Ajv2020 => {
-  schemaValidator ??= new Ajv2020({
+const getSchemaValidator = (schema: ContractSchema) => {
+  const cached = schemaValidators.get(schema)
+  if (cached) return cached
+  const validator = new Ajv2020({
     addUsedSchema: false,
     allErrors: true,
     strict: false,
-  })
-  return schemaValidator
+  }).compile(schema)
+  if ("$async" in validator && validator.$async === true) {
+    throw new Error("Declarative JSON Schemas must validate synchronously")
+  }
+  schemaValidators.set(schema, validator)
+  return validator
 }
 
 const compileJsonSchema = (schema: ContractSchema) => {
-  const validate = getSchemaValidator().compile(schema)
-  if ("$async" in validate && validate.$async === true) {
-    throw new Error("Declarative JSON Schemas must validate synchronously")
-  }
-  return validate
+  return getSchemaValidator(schema)
 }
 
 const validateJsonSchema = (schema: ContractSchema, value: unknown) => {
@@ -455,6 +466,10 @@ const validateDefinition = (
           )
         }
 
+        if (Object.hasOwn(transition, "delay")) {
+          throw new Error(`${path}.delay is only valid on after transitions`)
+        }
+
         validateNamedImplementation(
           transition.guard,
           implementations.guards,
@@ -514,13 +529,41 @@ const validateDefinition = (
         })
       },
     )
+
+    if (
+      stateDefinition.exit?.target !== undefined ||
+      stateDefinition.exit?.update !== undefined
+    ) {
+      throw new Error(
+        `states.${stateName}.exit cannot declare target or update`,
+      )
+    }
+
+    Object.entries(stateDefinition.onInput ?? {}).forEach(
+      ([inputName, transition]) => {
+        if (
+          definition.inputs === undefined ||
+          !Object.hasOwn(definition.inputs, inputName)
+        ) {
+          throw new Error(
+            `states.${stateName}.onInput.${inputName} references unknown input '${inputName}'`,
+          )
+        }
+        if (!isPlainObject(transition)) {
+          throw new Error(
+            `states.${stateName}.onInput.${inputName} must be an object`,
+          )
+        }
+      },
+    )
   })
 
-  const validator = getSchemaValidator()
-  const validateMachineSchema = validator.compile(definitionSchema)
+  const validateMachineSchema = getSchemaValidator(
+    definitionSchema as ContractSchema,
+  )
   if (!validateMachineSchema(definition)) {
     throw new Error(
-      `Invalid declarative definition: ${validator.errorsText(validateMachineSchema.errors)}`,
+      `Invalid declarative definition: ${JSON.stringify(validateMachineSchema.errors)}`,
     )
   }
 
@@ -778,6 +821,178 @@ export const createDeclarativeMachine = (
           },
         ),
       ) as DeclarativeHandlerMap
+
+      const applyLifecycleTransition = (
+        transition: DeclarativeTransitionDefinition,
+        data: unknown,
+        payload: unknown,
+        utils: DeclarativeUtils,
+      ): void | StateReturn | ReadonlyArray<StateReturn> => {
+        const sources = {
+          input: Object.fromEntries(
+            Object.entries(inputs).map(([name, input]) => [
+              name,
+              utils.getInput(input),
+            ]),
+          ),
+          data,
+          payload,
+        }
+        if (
+          transition.when &&
+          !jsonEquals(
+            readReference(transition.when.read, sources),
+            transition.when.equals,
+          )
+        )
+          return undefined
+
+        const emittedPayload =
+          transition.emitPayloadFrom === undefined
+            ? transition.emitPayload
+            : readReference(transition.emitPayloadFrom, sources)
+        const nextData =
+          transition.update === undefined
+            ? data
+            : getImplementation(
+                implementations.updates,
+                transition.update,
+                `states.${stateName}.update`,
+                "update",
+              )({
+                args: transition.updateArgs,
+                data,
+                payload,
+              })
+        const results: StateReturn[] = []
+        if (transition.target !== undefined) {
+          results.push(getStateFactory(transition.target)(nextData))
+        } else if (transition.update !== undefined) {
+          results.push(utils.update(nextData))
+        }
+        ;(transition.effects ?? []).forEach(reference => {
+          const effect = getImplementation(
+            implementations.effects,
+            reference.name,
+            `states.${stateName}.effects`,
+            "effect",
+          )({ args: reference.args, data, payload })
+          appendEffectResult(results, effect)
+        })
+        if (transition.emit !== undefined) {
+          results.push(output(action(transition.emit, emittedPayload)))
+        }
+        return results
+      }
+
+      if (stateDefinition.entry) {
+        ;(handlers as Record<string, DeclarativeHandler>)["Enter"] = (
+          data,
+          payload,
+          utils,
+        ) => [
+          ...(stateDefinition.after ?? []).map((after, index) => {
+            const delay =
+              typeof after.delay === "number"
+                ? after.delay
+                : readReference(after.delay, {
+                    input: Object.fromEntries(
+                      Object.entries(inputs).map(([name, input]) => [
+                        name,
+                        utils.getInput(input),
+                      ]),
+                    ),
+                    data,
+                    payload,
+                  })
+            if (typeof delay !== "number") {
+              throw new Error(
+                `states.${stateName}.after[${index}] delay must resolve to a number`,
+              )
+            }
+            return startTimer(`fizz:after:${index}`, delay)
+          }),
+          ...((applyLifecycleTransition(
+            stateDefinition.entry!,
+            data,
+            payload,
+            utils,
+          ) ?? []) as ReadonlyArray<StateReturn>),
+        ]
+      } else if (stateDefinition.after?.length) {
+        ;(handlers as Record<string, DeclarativeHandler>)["Enter"] = (
+          data,
+          payload,
+          utils,
+        ) =>
+          (stateDefinition.after ?? []).map((after, index) => {
+            const delay =
+              typeof after.delay === "number"
+                ? after.delay
+                : readReference(after.delay, {
+                    input: Object.fromEntries(
+                      Object.entries(inputs).map(([name, input]) => [
+                        name,
+                        utils.getInput(input),
+                      ]),
+                    ),
+                    data,
+                    payload,
+                  })
+            if (typeof delay !== "number") {
+              throw new Error(
+                `states.${stateName}.after[${index}] delay must resolve to a number`,
+              )
+            }
+            return startTimer(`fizz:after:${index}`, delay)
+          })
+      }
+
+      if (stateDefinition.exit) {
+        ;(handlers as Record<string, DeclarativeHandler>)["Exit"] = (
+          data,
+          payload,
+          utils,
+        ) =>
+          applyLifecycleTransition(stateDefinition.exit!, data, payload, utils)
+      }
+
+      Object.entries(stateDefinition.onInput ?? {}).forEach(
+        ([inputName, transition]) => {
+          const existing = (handlers as Record<string, DeclarativeHandler>)[
+            "InputChanged"
+          ]
+          ;(handlers as Record<string, DeclarativeHandler>)["InputChanged"] = (
+            data,
+            payload,
+            utils,
+          ) => {
+            const change = payload as { name?: unknown } | undefined
+            if (change?.name !== inputName) {
+              return existing?.(data, payload, utils)
+            }
+            return applyLifecycleTransition(transition, data, payload, utils)
+          }
+        },
+      )
+      ;(handlers as Record<string, DeclarativeHandler>)["TimerCompleted"] = (
+        data,
+        payload,
+        utils,
+      ) => {
+        const timerPayload = payload as { timeoutId?: string }
+        const index = (stateDefinition.after ?? []).findIndex(
+          (_, candidate) =>
+            `fizz:after:${candidate}` === timerPayload.timeoutId,
+        )
+        if (index < 0) return undefined
+        return applyLifecycleTransition(
+          stateDefinition.after![index]!,
+          data,
+          payload,
+          utils,
+        )
+      }
 
       stateFactories.set(
         stateName,

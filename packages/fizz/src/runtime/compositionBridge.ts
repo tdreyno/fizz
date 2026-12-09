@@ -31,6 +31,11 @@ export type CompositionRuntime = {
       observation?: RuntimeDispatchObservation,
       branch?: RuntimeQueueBranch,
     ) => RuntimeDebugCommand[] | Promise<RuntimeDebugCommand[]>
+    run: (
+      command: RuntimeDebugCommand,
+      observation?: RuntimeDispatchObservation,
+      branch?: RuntimeQueueBranch,
+    ) => Promise<void>
     started: (command: RuntimeDebugCommand, queueSize: number) => void
     completed: (
       command: RuntimeDebugCommand,

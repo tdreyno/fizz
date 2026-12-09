@@ -8,6 +8,7 @@ import {
 } from "../composition.js"
 import { createMachine } from "../createMachine.js"
 import { effect, output, resource } from "../effect.js"
+import { defineInput } from "../inputs.js"
 import { stateWithNested } from "../nested.js"
 import { createParallelMachine } from "../parallelMachine.js"
 import type { RuntimeDebugEvent } from "../runtime.js"
@@ -23,6 +24,7 @@ describe("composition connections", () => {
     const Source = state<ReturnType<typeof send>>({
       Send: (_, value) => output(sent(value)),
     })
+
     const Target = state<ReturnType<typeof receive>, string[]>({
       Receive: (data, value, { update }) => update([...data, value]),
     })
@@ -811,6 +813,72 @@ describe("composition connections", () => {
     expect(restored.child("b").currentState().data).toBe(11)
     composition.disconnect()
     restored.disconnect()
+  })
+})
+
+describe("composition per-instance inputs", () => {
+  test("binds independent inputs before enter", async () => {
+    const disabled = defineInput("disabled", false)
+    const Idle = state<Enter>({ Enter: () => undefined }, { name: "Idle" })
+    const machine = createMachine({
+      inputs: [disabled],
+      states: { Idle },
+    }).withInitialState(Idle())
+    const composition = createComposition({ machines: { button: machine } })
+    await composition.spawn("left", "button", {
+      inputs: { disabled: true },
+    })
+    await composition.spawn("right", "button", {
+      inputs: { disabled: false },
+    })
+    expect(composition.child("left").context.getInput(disabled)).toBe(true)
+    expect(composition.child("right").context.getInput(disabled)).toBe(false)
+    composition.disconnect()
+  })
+})
+
+describe("composition concurrency", () => {
+  test("runs same-child commands serially while allowing other children to progress", async () => {
+    const wait = action("Wait")
+    const increment = action("Increment")
+    const gate = deferred<void>()
+    const started = deferred<void>()
+    const Counter = state<
+      ReturnType<typeof wait> | ReturnType<typeof increment>,
+      number
+    >({
+      Wait: async (count, _, { update }) => {
+        started.resolve()
+        await gate.promise
+        return update(count + 1)
+      },
+      Increment: (count, _, { update }) => update(count + 1),
+    })
+    const machine = createMachine({
+      actions: { increment, wait },
+      initialState: Counter(0),
+      states: { Counter },
+    })
+    const composition = createComposition({
+      machines: { counter: machine },
+      concurrency: "per-child",
+    })
+    await composition.spawn("left", "counter")
+    await composition.spawn("right", "counter")
+
+    const first = composition.child("left").run(wait())
+    await started.promise
+    const second = composition.child("left").run(increment())
+    const otherChild = composition.child("right").run(increment())
+    await otherChild
+
+    expect(composition.child("left").currentState().data).toBe(0)
+    expect(composition.child("right").currentState().data).toBe(1)
+
+    gate.resolve()
+    await Promise.all([first, second])
+    expect(composition.child("left").currentState().data).toBe(2)
+    composition.disconnect()
   })
 })
 import { jest } from "@jest/globals"

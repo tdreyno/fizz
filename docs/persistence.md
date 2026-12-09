@@ -21,6 +21,12 @@ storage ──▶ parseSnapshot ──▶ restoreRuntime(machine, snapshot)
 
 `getSnapshot(runtime)` walks the runtime's history (newest first) and records each entry's state `name`, its `data`, and its `mode` (`"append"` vs `"update"`), so `goBack()` behavior survives a round-trip. Live handles — nested runtimes, parallel branch runtimes, state resources — are never serialized directly; nested and parallel children are recursively captured as child snapshots instead.
 
+Snapshots also record effective input bindings and pending timeout timers when a
+timer driver provides a clock. Restore applies recorded inputs without
+dispatching `InputChanged`. Pass `restoreRuntime(..., { inputs: { name: value } })`
+to rebind selected controlled inputs; pass `{ inputs: false }` or
+`{ timers: false }` to getSnapshot to opt out of that portion of the snapshot.
+
 ```ts
 interface RuntimeSnapshot {
   version: 1

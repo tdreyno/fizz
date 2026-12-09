@@ -34,6 +34,11 @@ interface RuntimeSnapshot {
   machineVersion?: number
   machineName?: string
   history: StateSnapshot[] // newest first
+  inputs?: {
+    controlled: Record<string, unknown>
+    uncontrolled: Record<string, unknown>
+  }
+  timers?: Array<{ id: string; delay: number; remaining: number }>
 }
 
 interface StateSnapshot {

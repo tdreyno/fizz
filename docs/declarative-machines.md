@@ -96,6 +96,13 @@ separate persisted-machine version, as with `createMachine`. `actions` and
 `outputs` list the names the definition may use. A state's `dataSchema` is a
 JSON Schema object describing that state's data.
 
+States may also declare `entry`, `exit`, `after`, and `onInput` transitions.
+`entry` runs for `Enter`, `exit` for `Exit`, `after` arms timeout effects
+(`fizz:after:<index>`), and `onInput` reacts to an `InputChanged` payload.
+Each lifecycle transition supports the same target, guard, update, effect,
+emit, and `when` fields as an ordinary `on` transition, with `exit` restricted
+from declaring `target` or `update`.
+
 On a transition, Fizz checks the guard first. If it passes, the named update
 computes the next data, then Fizz applies the target transition (or updates the
 current state when there is no target), runs listed effects in order, and emits

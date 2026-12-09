@@ -2,7 +2,8 @@ import type { Enter } from "../action"
 import { action, enter } from "../action"
 import { createMachine } from "../createMachine"
 import { goBack, noop } from "../effect"
-import { createRuntime } from "../runtime"
+import { defineInput } from "../inputs"
+import { createControlledTimerDriver, createRuntime } from "../runtime"
 import {
   getSnapshot,
   parseSnapshot,
@@ -41,6 +42,32 @@ describe("getSnapshot", () => {
   const machine = createMachine({
     actions: { bump, next },
     states: { Active, Idle },
+  })
+
+  describe("runtime snapshot inputs", () => {
+    test("restores inputs without announcing and allows per-key rebinding", async () => {
+      const disabled = defineInput("disabled", false)
+      const Active = state<Enter>({}, { name: "Active" })
+      const machine = createMachine({
+        id: "snapshot-inputs",
+        inputs: [disabled],
+        states: { Active },
+      })
+      const runtime = createRuntime(machine, Active(), {
+        inputs: { disabled: true },
+      })
+      const snapshot = getSnapshot(runtime)
+      expect(snapshot.inputs).toEqual({
+        controlled: { disabled: true },
+        uncontrolled: { disabled: false },
+      })
+
+      const restored = await restoreRuntime(machine, snapshot, {
+        runLifecycle: false,
+        inputs: { disabled: false },
+      })
+      expect(restored.context.getInput(disabled)).toBe(false)
+    })
   })
 
   test("should capture the current state name and data", async () => {
@@ -191,6 +218,38 @@ describe("restoreRuntime", () => {
     await restoreRuntime(machine, snapshot, { runLifecycle: false })
 
     expect(entered).toEqual([])
+  })
+
+  test("should restore pending timers with their remaining duration", async () => {
+    const Done = state({}, { name: "Done" })
+    const Waiting = state<Enter, undefined, "later">(
+      {
+        Enter: (_, __, { startTimer }) => startTimer("later", 10),
+        TimerCompleted: () => Done(),
+      },
+      { name: "Waiting" },
+    )
+    const timerMachine = createMachine({
+      initialState: Waiting(),
+      states: { Done, Waiting },
+    })
+    const timerDriver = createControlledTimerDriver()
+    const runtime = createRuntime(timerMachine, Waiting(), { timerDriver })
+
+    await runtime.run(enter())
+    await timerDriver.advanceBy(4)
+    const snapshot = getSnapshot(runtime)
+
+    expect(snapshot.timers).toEqual([{ delay: 10, id: "later", remaining: 6 }])
+
+    const restoredTimerDriver = createControlledTimerDriver()
+    const restored = await restoreRuntime(timerMachine, snapshot, {
+      timerDriver: restoredTimerDriver,
+    })
+    await restoredTimerDriver.advanceBy(5)
+    expect(restored.currentState().name).toBe("Waiting")
+    await restoredTimerDriver.advanceBy(1)
+    expect(restored.currentState().name).toBe("Done")
   })
 
   test("should restore history so goBack returns to prior states", async () => {
