@@ -1145,17 +1145,24 @@ export class Runtime<
     action: RuntimeAction,
     observation?: RuntimeDispatchObservation,
   ): Promise<void> {
+    return this.#enqueueCommand(toRuntimeCommand(action), observation)
+  }
+
+  #enqueueCommand(
+    command: RuntimeDebugCommand,
+    observation?: RuntimeDispatchObservation,
+  ): Promise<void> {
     const promise = new Promise<void>((resolve, reject) => {
-      const item = createQueueItem(toRuntimeCommand(action), resolve, reject)
+      const item = createQueueItem(command, resolve, reject)
       if (observation) {
         observation.branch = item.branch
         this.#dispatches.set(item, observation)
       }
       this.#queue.push(item)
 
-      if (this.#monitors.size > 0) {
+      if (this.#monitors.size > 0 && command.kind === "action") {
         this.#emitMonitor({
-          action,
+          action: command.action,
           queueSize: this.#queue.length,
           type: "action-enqueued",
         })
@@ -1218,6 +1225,21 @@ export class Runtime<
       this.#compositionBranch = branch
       try {
         return this.#executeCommand(command)
+      } finally {
+        this.#compositionDispatch = undefined
+        this.#compositionBranch = previousBranch
+      }
+    },
+    run: async (
+      command: RuntimeDebugCommand,
+      observation?: RuntimeDispatchObservation,
+      branch?: RuntimeQueueBranch,
+    ) => {
+      const previousBranch = this.#compositionBranch
+      this.#compositionDispatch = observation
+      this.#compositionBranch = branch
+      try {
+        await this.#enqueueCommand(command, observation)
       } finally {
         this.#compositionDispatch = undefined
         this.#compositionBranch = previousBranch

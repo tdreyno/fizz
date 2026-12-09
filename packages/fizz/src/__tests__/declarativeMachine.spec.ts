@@ -367,6 +367,35 @@ describe("declarative machines", () => {
     expect(runtime.currentState().name).toBe("done")
   })
 
+  test("runs entry transitions and schedules after timers together", async () => {
+    const driver = createControlledTimerDriver()
+    const machine = createDeclarativeMachine({
+      actions: [],
+      formatVersion: 1,
+      id: "entry-after",
+      initialData: null,
+      initialState: "waiting",
+      outputs: ["Entered", "Elapsed"],
+      states: {
+        waiting: {
+          after: [{ delay: 3, emit: "Elapsed" }],
+          entry: { emit: "Entered" },
+        },
+      },
+    })
+    const runtime = createRuntime(machine, machine.initialState, {
+      timerDriver: driver,
+    })
+    const outputs: string[] = []
+    runtime.onOutput(output => outputs.push(output.type))
+
+    await runtime.run(enter())
+
+    expect(outputs).toEqual(["Entered"])
+    await driver.advanceBy(3)
+    expect(outputs).toEqual(["Entered", "Elapsed"])
+  })
+
   test("routes input changes through matching declarative handlers", async () => {
     const machine = createDeclarativeMachine({
       actions: [],

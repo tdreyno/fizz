@@ -836,4 +836,49 @@ describe("composition per-instance inputs", () => {
     composition.disconnect()
   })
 })
+
+describe("composition concurrency", () => {
+  test("runs same-child commands serially while allowing other children to progress", async () => {
+    const wait = action("Wait")
+    const increment = action("Increment")
+    const gate = deferred<void>()
+    const started = deferred<void>()
+    const Counter = state<
+      ReturnType<typeof wait> | ReturnType<typeof increment>,
+      number
+    >({
+      Wait: async (count, _, { update }) => {
+        started.resolve()
+        await gate.promise
+        return update(count + 1)
+      },
+      Increment: (count, _, { update }) => update(count + 1),
+    })
+    const machine = createMachine({
+      actions: { increment, wait },
+      initialState: Counter(0),
+      states: { Counter },
+    })
+    const composition = createComposition({
+      machines: { counter: machine },
+      concurrency: "per-child",
+    })
+    await composition.spawn("left", "counter")
+    await composition.spawn("right", "counter")
+
+    const first = composition.child("left").run(wait())
+    await started.promise
+    const second = composition.child("left").run(increment())
+    const otherChild = composition.child("right").run(increment())
+    await otherChild
+
+    expect(composition.child("left").currentState().data).toBe(0)
+    expect(composition.child("right").currentState().data).toBe(1)
+
+    gate.resolve()
+    await Promise.all([first, second])
+    expect(composition.child("left").currentState().data).toBe(2)
+    composition.disconnect()
+  })
+})
 import { jest } from "@jest/globals"

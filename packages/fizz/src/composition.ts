@@ -252,7 +252,7 @@ export const createComposition = <
               ? command.command.action
               : dirty.get(command.runtime),
           )
-          await command.runtime[COMPOSITION_BRIDGE].execute(
+          await command.runtime[COMPOSITION_BRIDGE].run(
             command.command,
             observation,
             undefined,
