@@ -683,7 +683,7 @@ export class Runtime<
       setContextInputs(this.context, effective)
       if (!Object.is(previous, value)) {
         if (!this.#executingItem) this.#contextDidChange()
-        void this.run(inputChanged({ name: input.name, value, previous }))
+        this.#announceInputChange({ name: input.name, value, previous })
       }
     }
     this.#inputListeners.get(input.name)?.forEach(listener => listener(value))
@@ -693,6 +693,12 @@ export class Runtime<
     if (!this.#inputDefinitions.has(name)) {
       throw new Error(`Input "${name}" is not declared`)
     }
+  }
+
+  #announceInputChange(payload: Parameters<typeof inputChanged>[0]): void {
+    const action = inputChanged(payload)
+    if (this.currentState()[STATE_ACTION_MATCHER]?.(action) !== true) return
+    void this.run(action)
   }
 
   #assertInputToken(input: Input<unknown>): void {
@@ -742,13 +748,11 @@ export class Runtime<
               Object.hasOwn(inputs, name) ||
               !Object.hasOwn(previous, name))
           ) {
-            void this.run(
-              inputChanged({
-                name,
-                value: effective[name],
-                previous: previous[name],
-              }),
-            )
+            this.#announceInputChange({
+              name,
+              value: effective[name],
+              previous: previous[name],
+            })
           }
         })
         Object.keys(previous).forEach(name => {
@@ -756,13 +760,11 @@ export class Runtime<
             !Object.hasOwn(effective, name) &&
             !Object.is(previous[name], effective[name])
           ) {
-            void this.run(
-              inputChanged({
-                name,
-                value: undefined,
-                previous: previous[name],
-              }),
-            )
+            this.#announceInputChange({
+              name,
+              value: undefined,
+              previous: previous[name],
+            })
           }
         })
       }
