@@ -1,5 +1,13 @@
 # @tdreyno/fizz
 
+## 9.0.0
+
+### Major Changes
+
+- f8eb54b: Add composable interaction lifecycle APIs, input-change dispatch, snapshot inputs and timers, per-child composition concurrency, and declarative lifecycle transitions.
+
+  Migration: machines that already declare an action named `InputChanged` must rename it; `InputChanged` is now reserved by the runtime.
+
 ## 8.24.0
 
 ### Minor Changes
